@@ -1386,7 +1386,8 @@ async fn resume_session(app: AppHandle, vault: String, session_id: String) -> Re
     blocking(move || {
         let v = PathBuf::from(&vault);
         let runner = app.state::<Runner>();
-        if runner.is_alive(&session_id) {
+        // A process that is idle (e.g. after a failed turn) is kept alive; only a turn in progress blocks.
+        if runner.is_busy(&session_id) {
             return Err(error::Error::Other("the session is still running".into()));
         }
         let events = session::read_events(&v, &session_id)?;
