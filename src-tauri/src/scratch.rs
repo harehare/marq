@@ -166,7 +166,7 @@ fn is_empty(text: &str) -> bool {
 /// Deletes an untitled note or scratch memo that has nothing in it. Returns whether it did.
 pub fn discard_if_empty(vault: &Path, path: &str) -> Result<bool> {
     let p = vault::resolve(vault, path)?;
-    let Ok(text) = std::fs::read_to_string(&p) else { return Ok(false) };
+    let Ok(text) = crate::vault::read_text(&p) else { return Ok(false) };
     if !is_untitled(&text) || !is_empty(&text) {
         return Ok(false);
     }
@@ -201,7 +201,7 @@ pub fn sweep(vault: &Path, keep_days: u64, trash: impl Fn(&Path) -> Result<()>) 
             if p.extension().is_none_or(|x| x != "md") {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&p) else { continue };
+            let Ok(text) = crate::vault::read_text(&p) else { continue };
             let rel = p.strip_prefix(vault).unwrap_or(&p).to_slash();
             let old = age(&p).unwrap_or_default();
             if is_untitled(&text) && is_empty(&text) && old > EMPTY_GRACE {
@@ -223,14 +223,14 @@ pub fn sweep(vault: &Path, keep_days: u64, trash: impl Fn(&Path) -> Result<()>) 
 /// Keeps a scratch memo: moves it to `to` (a path relative to the vault) and makes it a note.
 pub fn keep(vault: &Path, from: &str, to: &str) -> Result<organize::MoveResult> {
     let src = vault::resolve(vault, from)?;
-    let text = std::fs::read_to_string(&src)?;
+    let text = crate::vault::read_text(&src)?;
     if vault::fm_get(&text, "type").as_deref() != Some("scratch") {
         return Err(Error::Other(format!("{from} is not a scratch memo")));
     }
     let from_rel = src.strip_prefix(vault.canonicalize()?).unwrap_or(&src).to_slash();
     let r = organize::move_path(vault, &from_rel, to)?;
     let dest = vault.join(&r.to);
-    let text = std::fs::read_to_string(&dest)?;
+    let text = crate::vault::read_text(&dest)?;
     std::fs::write(&dest, vault::fm_set(&vault::fm_set(&text, "type", "note"), "updated", &vault::now()))?;
     Ok(r)
 }
@@ -268,12 +268,12 @@ mod tests {
         assert!(discard_if_empty(v, &a.to_string_lossy()).unwrap());
         assert!(!a.exists());
         // With text: kept, and Keep turns it into a note.
-        std::fs::write(&b, format!("{}# Idea\n", std::fs::read_to_string(&b).unwrap())).unwrap();
+        std::fs::write(&b, format!("{}# Idea\n", crate::vault::read_text(&b).unwrap())).unwrap();
         assert!(!discard_if_empty(v, &b.to_string_lossy()).unwrap());
         let rel = b.strip_prefix(v.canonicalize().unwrap()).unwrap().to_string_lossy().into_owned();
         let r = keep(v, &rel, "notes/idea").unwrap();
         assert_eq!(r.to, "notes/idea.md");
-        let text = std::fs::read_to_string(v.join("notes/idea.md")).unwrap();
+        let text = crate::vault::read_text(v.join("notes/idea.md")).unwrap();
         assert_eq!(vault::fm_get(&text, "type").as_deref(), Some("note"));
         // An ordinary note is never discarded.
         std::fs::write(v.join("notes/plain.md"), "").unwrap();

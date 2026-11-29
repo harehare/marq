@@ -140,7 +140,7 @@ pub fn eval(
                 if !path.canonicalize()?.starts_with(&vault) {
                     return Err(Error::OutsideVault(path.to_string_lossy().into_owned()));
                 }
-                let text = std::fs::read_to_string(&path)?;
+                let text = crate::vault::read_text(&path)?;
                 let rel = path.strip_prefix(root).unwrap_or(&path);
                 let items = eval_one(&mut engine, &query, &text, Some(rel))?;
                 if !items.is_empty() {

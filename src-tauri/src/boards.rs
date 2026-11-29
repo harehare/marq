@@ -210,7 +210,7 @@ fn edit<T>(path: &Path, f: impl FnOnce(&mut Board) -> Result<T>) -> Result<T> {
 }
 
 pub fn read(path: &Path) -> Result<Board> {
-    parse(&std::fs::read_to_string(path)?)
+    parse(&crate::vault::read_text(path)?)
 }
 
 /// Creates `boards/<name>.md` with `lists` (Todo, Doing and Done when empty). Returns its path.
@@ -540,7 +540,7 @@ mod tests {
         let t = update(&p, "t1", Change { list: Some("done".into()), ..Default::default() }).unwrap();
         assert!(t.done);
         assert!(update(&p, "T1", Change { list: Some("later".into()), ..Default::default() }).is_err());
-        let text = std::fs::read_to_string(&p).unwrap();
+        let text = crate::vault::read_text(&p).unwrap();
         assert!(text.contains("type: board") && text.contains("## Review\n\n## Done\n\n- [x] **T1** Write docs — @me\n  - start with SPEC"));
         let t = update(&p, "T1", Change { note: Some("[Spec](../notes/spec.md)".into()), ..Default::default() }).unwrap();
         assert_eq!(t.notes, ["start with SPEC", "[Spec](../notes/spec.md)"]);

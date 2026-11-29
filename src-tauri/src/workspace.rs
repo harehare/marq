@@ -109,7 +109,7 @@ pub fn list(vault: &Path) -> Vec<Workspace> {
     let mut out: Vec<Workspace> = vault::list_files(vault)
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("workspace"))
-        .filter_map(|f| parse(&std::fs::read_to_string(&f.path).ok()?, Path::new(&f.path), vault))
+        .filter_map(|f| parse(&crate::vault::read_text(&f.path).ok()?, Path::new(&f.path), vault))
         .collect();
     out.sort_by_key(|w| w.title.to_lowercase());
     out
@@ -118,7 +118,7 @@ pub fn list(vault: &Path) -> Vec<Workspace> {
 /// A workspace by path, id or title.
 pub fn find(vault: &Path, name: &str) -> Result<Workspace> {
     let name = name.trim();
-    let by_path = vault::find_note(vault, name).and_then(|p| parse(&std::fs::read_to_string(&p).ok()?, &p, vault));
+    let by_path = vault::find_note(vault, name).and_then(|p| parse(&crate::vault::read_text(&p).ok()?, &p, vault));
     by_path
         .or_else(|| list(vault).into_iter().find(|w| w.title.eq_ignore_ascii_case(name) || w.rel.trim_end_matches(".md").ends_with(name)))
         .ok_or_else(|| Error::Other(format!("no workspace \"{name}\" (a note with type: workspace)")))
@@ -156,7 +156,7 @@ pub fn create(vault: &Path, title: &str, project: &str, dirs: &[DirSpec], notes:
 /// Overwrites a workspace note's project and directories. Its id, title, other keys and body stay
 /// as written.
 pub fn update(path: &Path, project: &str, dirs: &[DirSpec]) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     if vault::fm_get(&text, "type").as_deref() != Some("workspace") {
         return Err(Error::Other(format!("{} is not a workspace note", path.display())));
     }
@@ -322,10 +322,10 @@ mod tests {
         assert!(resolve(&dir, "---\nworkspace: nope\n---\n").is_err());
 
         // Overwriting keeps the note's id and body, and replaces the project and the list.
-        let before = std::fs::read_to_string(&ws).unwrap();
+        let before = crate::vault::read_text(&ws).unwrap();
         let new = [DirSpec { path: "~/dev/site".into(), worktree: false }, DirSpec { path: "~/dev/lib".into(), worktree: true }];
         update(&ws, "~/dev/mq2", &new).unwrap();
-        let after = std::fs::read_to_string(&ws).unwrap();
+        let after = crate::vault::read_text(&ws).unwrap();
         let w = parse(&after, &ws, &dir).unwrap();
         assert_eq!((w.title.as_str(), w.project.as_deref(), w.notes.as_str()), ("mq + docs", Some("~/dev/mq2"), "docs live here"));
         assert_eq!(w.directories, new);
@@ -333,10 +333,10 @@ mod tests {
         assert!(!after.contains("~/dev/docs"));
         // To none, and back from the empty form.
         update(&ws, "", &[]).unwrap();
-        let w = parse(&std::fs::read_to_string(&ws).unwrap(), &ws, &dir).unwrap();
+        let w = parse(&crate::vault::read_text(&ws).unwrap(), &ws, &dir).unwrap();
         assert_eq!((w.project, w.directories.len()), (None, 0));
         update(&ws, "~/dev/mq", &new[..1]).unwrap();
-        assert_eq!(parse(&std::fs::read_to_string(&ws).unwrap(), &ws, &dir).unwrap().directories, new[..1]);
+        assert_eq!(parse(&crate::vault::read_text(&ws).unwrap(), &ws, &dir).unwrap().directories, new[..1]);
         // Only workspace notes.
         let other = dir.join("note.md");
         std::fs::write(&other, "---\ntype: request\n---\n").unwrap();

@@ -58,7 +58,7 @@ fn merged(vault: &Path) -> HashSet<String> {
     vault::list_files(vault)
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("knowledge"))
-        .flat_map(|f| vault::fm_list(&std::fs::read_to_string(&f.path).unwrap_or_default(), "sources"))
+        .flat_map(|f| vault::fm_list(&crate::vault::read_text(&f.path).unwrap_or_default(), "sources"))
         .collect()
 }
 
@@ -82,7 +82,7 @@ pub fn learnings(vault: &Path, project: Option<&str>, all: bool) -> Vec<SessionL
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("session"))
         .filter_map(|f| {
-            let text = std::fs::read_to_string(&f.path).ok()?;
+            let text = crate::vault::read_text(&f.path).ok()?;
             let id = vault::fm_get(&text, "id")?;
             if done.contains(&id) {
                 return None;
@@ -139,7 +139,7 @@ pub fn write(vault: &Path, k: KnowledgeWrite) -> Result<String> {
         f.kind.as_deref() == Some("knowledge") && f.title.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(topic))
     });
     let (path, old) = match &existing {
-        Some(f) => (PathBuf::from(&f.path), std::fs::read_to_string(&f.path)?),
+        Some(f) => (PathBuf::from(&f.path), crate::vault::read_text(&f.path)?),
         None => (vault.join(topic_path(vault, topic)), String::new()),
     };
     let mut sources = vault::fm_list(&old, "sources");
@@ -164,7 +164,7 @@ pub fn write(vault: &Path, k: KnowledgeWrite) -> Result<String> {
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("session"))
         .filter_map(|f| {
-            let text = std::fs::read_to_string(&f.path).ok()?;
+            let text = crate::vault::read_text(&f.path).ok()?;
             let id = vault::fm_get(&text, "id")?;
             sources.contains(&id).then(|| {
                 let started = vault::fm_get(&text, "started").unwrap_or_default();
@@ -201,7 +201,7 @@ pub fn write(vault: &Path, k: KnowledgeWrite) -> Result<String> {
 
 /// Marks a knowledge note as checked by a person.
 pub fn set_reviewed(path: &Path) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     if vault::fm_get(&text, "type").as_deref() != Some("knowledge") {
         return Err(Error::Other("not a knowledge note".into()));
     }
@@ -276,7 +276,7 @@ pub fn for_project(vault: &Path, project: &str) -> String {
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("knowledge"))
         .filter_map(|f| {
-            let text = std::fs::read_to_string(&f.path).ok()?;
+            let text = crate::vault::read_text(&f.path).ok()?;
             let np = vault::fm_get(&text, "project").unwrap_or_default();
             (np.is_empty() || norm(&np) == p).then(|| {
                 let draft = if vault::fm_get(&text, "status").as_deref() == Some("reviewed") { "" } else { ", draft: not checked by the user yet" };
@@ -322,7 +322,7 @@ pub const HARDENING_PROMPT: &str = "Turn what keeps going wrong in this vault's 
 pub fn ensure_hardening(vault: &Path) -> Result<PathBuf> {
     let existing = vault::list_files(vault).into_iter().find(|f| {
         f.kind.as_deref() == Some("schedule")
-            && std::fs::read_to_string(&f.path).is_ok_and(|t| t.contains("Turn what keeps going wrong"))
+            && crate::vault::read_text(&f.path).is_ok_and(|t| t.contains("Turn what keeps going wrong"))
     });
     match existing {
         Some(f) => Ok(PathBuf::from(f.path)),
@@ -334,7 +334,7 @@ pub fn ensure_hardening(vault: &Path) -> Result<PathBuf> {
 pub fn ensure_gardening(vault: &Path) -> Result<PathBuf> {
     let existing = vault::list_files(vault).into_iter().find(|f| {
         f.kind.as_deref() == Some("schedule")
-            && std::fs::read_to_string(&f.path).is_ok_and(|t| t.contains("Call list_learnings"))
+            && crate::vault::read_text(&f.path).is_ok_and(|t| t.contains("Call list_learnings"))
     });
     match existing {
         Some(f) => Ok(PathBuf::from(f.path)),
@@ -354,13 +354,13 @@ pub const PROMOTION_PROMPT: &str = "Write what this project's knowledge notes sa
 /// The promotion schedule, created on first use, turned off until its project is set. Returns its path.
 pub fn ensure_promotion(vault: &Path) -> Result<PathBuf> {
     let existing = vault::list_files(vault).into_iter().find(|f| {
-        f.kind.as_deref() == Some("schedule") && std::fs::read_to_string(&f.path).is_ok_and(|t| t.contains("Fold in what is missing"))
+        f.kind.as_deref() == Some("schedule") && crate::vault::read_text(&f.path).is_ok_and(|t| t.contains("Fold in what is missing"))
     });
     if let Some(f) = existing {
         return Ok(PathBuf::from(f.path));
     }
     let path = crate::automation::create(vault, "Promote knowledge", "1w", PROMOTION_PROMPT, "", "")?;
-    let text = std::fs::read_to_string(&path)?;
+    let text = crate::vault::read_text(&path)?;
     let text = vault::fm_set(&vault::fm_set(&text, "worktree", "true"), "enabled", "false");
     std::fs::write(&path, vault::fm_set(&text, "permission_mode", "acceptEdits"))?;
     Ok(path)
@@ -412,7 +412,7 @@ mod tests {
 
         let rel = write(v, KnowledgeWrite { topic: "Worktrees", content: "Live in .marq.", sources: &["s1".into()], tags: &["git".into()], project: Some("/p/one") }).unwrap();
         assert_eq!(rel, "knowledge/worktrees.md");
-        let text = std::fs::read_to_string(v.join(&rel)).unwrap();
+        let text = crate::vault::read_text(v.join(&rel)).unwrap();
         assert_eq!(vault::fm_get(&text, "status").as_deref(), Some("draft"));
         assert!(text.contains("## Sources\n\n- [[sessions/a|a]] (2026-10-22)"));
         // Taken in: no longer offered.
@@ -423,7 +423,7 @@ mod tests {
         set_reviewed(&v.join(&rel)).unwrap();
         let again = write(v, KnowledgeWrite { topic: "worktrees", content: "Updated.\n\n## Sources\n- stale", sources: &["s22".into()], tags: &[], project: None }).unwrap();
         assert_eq!(again, rel);
-        let text = std::fs::read_to_string(v.join(&rel)).unwrap();
+        let text = crate::vault::read_text(v.join(&rel)).unwrap();
         assert_eq!(vault::fm_list(&text, "sources"), vec!["s1", "s22"]);
         assert_eq!(vault::fm_list(&text, "tags"), vec!["git"]);
         assert_eq!(vault::fm_get(&text, "status").as_deref(), Some("draft"));

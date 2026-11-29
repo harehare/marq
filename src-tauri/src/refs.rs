@@ -69,7 +69,7 @@ pub fn attach(vault: &Path, prompt: &str) -> String {
             blocks.push(format!("<note missing=\"{target}\">No note by that name; search for it with search_notes if it matters.</note>"));
             continue;
         };
-        let text = std::fs::read_to_string(&f.path).unwrap_or_default();
+        let text = crate::vault::read_text(&f.path).unwrap_or_default();
         let body = vault::split_frontmatter(&text).1.trim().to_string();
         let attr = |extra: &str| format!("path=\"{}\"{extra}", f.rel);
         let (attrs, content) = match &heading {

@@ -163,7 +163,7 @@ pub fn set_review(vault: &Path, id: &str, state: &str, url: Option<&str>) -> Res
     append(&raw_path(vault, id), &line)?;
     let meta = meta(vault, id)?;
     let Some(path) = find_origin(vault, &meta) else { return Ok(None) };
-    let text = std::fs::read_to_string(&path)?;
+    let text = crate::vault::read_text(&path)?;
     if vault::fm_get(&text, "id").as_deref() != Some(meta.origin.as_str()) {
         return Ok(None);
     }
@@ -194,7 +194,7 @@ pub fn meta(vault: &Path, id: &str) -> Result<SessionMeta> {
 }
 
 pub fn read_events(vault: &Path, id: &str) -> Result<Vec<Value>> {
-    let text = std::fs::read_to_string(raw_path(vault, id)).map_err(|_| Error::SessionNotFound(id.to_string()))?;
+    let text = crate::vault::read_text(raw_path(vault, id)).map_err(|_| Error::SessionNotFound(id.to_string()))?;
     Ok(text.lines().filter_map(|l| serde_json::from_str(l).ok()).flat_map(upgrade).collect())
 }
 
@@ -346,7 +346,7 @@ pub fn inherit(vault: &Path, meta: &mut SessionMeta) {
     if (meta.workspace.is_some() && !meta.fields.is_empty()) || meta.origin_path.is_empty() {
         return;
     }
-    let Ok(text) = std::fs::read_to_string(vault.join(&meta.origin_path)) else { return };
+    let Ok(text) = crate::vault::read_text(vault.join(&meta.origin_path)) else { return };
     if meta.workspace.is_none()
         && let Some(name) = vault::fm_get(&text, "workspace").filter(|w| !w.trim().is_empty())
     {
@@ -480,7 +480,7 @@ pub fn write_back(vault: &Path, id: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     let Some(path) = find_origin(vault, &meta) else { return Ok(None) };
-    let text = std::fs::read_to_string(&path)?;
+    let text = crate::vault::read_text(&path)?;
     let is_request = vault::fm_get(&text, "id").as_deref() == Some(meta.origin.as_str());
     let text = if is_request {
         let t = vault::write_result(&text, None, id, result);
@@ -501,7 +501,7 @@ pub fn last_result(events: &[Value]) -> Option<&str> {
 /// The origin note: `origin_path` if it still holds the id, otherwise a vault scan, so renames are fine.
 pub fn find_origin(vault: &Path, meta: &SessionMeta) -> Option<PathBuf> {
     let holds = |p: &Path| {
-        std::fs::read_to_string(p).is_ok_and(|t| {
+        crate::vault::read_text(p).is_ok_and(|t| {
             vault::fm_get(&t, "id").as_deref() == Some(meta.origin.as_str())
                 || vault::anchors(&t).iter().any(|a| a.id == meta.origin)
         })
@@ -589,7 +589,7 @@ pub fn delete(vault: &Path, id: &str) -> Result<Option<String>> {
     let meta = meta(vault, id)?;
     let mut changed = None;
     if let Some(path) = find_origin(vault, &meta) {
-        let text = std::fs::read_to_string(&path)?;
+        let text = crate::vault::read_text(&path)?;
         let mut t = vault::remove_result(&text, id);
         if vault::fm_get(&t, "id").as_deref() == Some(meta.origin.as_str()) {
             t = vault::fm_remove_item(&t, "sessions", id);
@@ -620,7 +620,7 @@ fn notes_range(body: &str) -> Option<(usize, usize)> {
 /// Adds a bullet to `## Learnings`. Rendering keeps it because that part of the file is hand-editable.
 pub fn append_learning(vault: &Path, id: &str, text: &str) -> Result<()> {
     let path = md_path(vault, &meta(vault, id)?);
-    let file = std::fs::read_to_string(&path)?;
+    let file = crate::vault::read_text(&path)?;
     let (_, end) = notes_range(&file).ok_or_else(|| Error::Other("no ## Summary in the session file".into()))?;
     let (head, tail) = file.split_at(end);
     let head = head.trim_end().trim_end_matches("\n-").trim_end();
@@ -639,7 +639,7 @@ pub fn rerender(vault: &Path, id: &str) -> Result<()> {
     let mut meta = meta_of(&events).ok_or_else(|| Error::SessionNotFound(id.to_string()))?;
     inherit(vault, &mut meta);
     let path = md_path(vault, &meta);
-    let kept = std::fs::read_to_string(&path)
+    let kept = crate::vault::read_text(&path)
         .ok()
         .and_then(|t| {
             let (_, body) = vault::split_frontmatter(&t);
@@ -1048,7 +1048,7 @@ mod tests {
         append_learning(v, &meta().id, "second").unwrap();
         append(&raw, &json!({"type": "turn_end", "result": "ok", "is_error": false})).unwrap();
         rerender(v, &meta().id).unwrap();
-        let md = std::fs::read_to_string(md_path(v, &meta())).unwrap();
+        let md = crate::vault::read_text(md_path(v, &meta())).unwrap();
         assert!(md.contains("## Learnings\n\n- mq select yields None\n- second\n"), "{md}");
     }
 
@@ -1154,12 +1154,12 @@ mod tests {
         set_review(v, &meta().id, "pr", Some("https://example.com/pr/1")).unwrap();
         assert_eq!(review_of(&read_events(v, &meta().id).unwrap()), (Some("pr".into()), Some("https://example.com/pr/1".into())));
         assert!(set_review(v, &meta().id, "done", None).unwrap().is_some());
-        let note = std::fs::read_to_string(v.join("requests/r.md")).unwrap();
+        let note = crate::vault::read_text(v.join("requests/r.md")).unwrap();
         assert_eq!(vault::fm_get(&note, "status").as_deref(), Some("done"));
         set_review(v, &meta().id, "open", None).unwrap();
         let (state, url) = review_of(&read_events(v, &meta().id).unwrap());
         assert_eq!((state, url.as_deref()), (None, Some("https://example.com/pr/1")));
-        let note = std::fs::read_to_string(v.join("requests/r.md")).unwrap();
+        let note = crate::vault::read_text(v.join("requests/r.md")).unwrap();
         assert_eq!(vault::fm_get(&note, "status").as_deref(), Some("review"));
     }
 

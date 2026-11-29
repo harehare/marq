@@ -35,7 +35,7 @@ fn file(vault: &Path) -> PathBuf {
 }
 
 fn load(vault: &Path) -> Vec<Timer> {
-    std::fs::read_to_string(file(vault)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    crate::vault::read_text(file(vault)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn save(vault: &Path, timers: &mut Vec<Timer>) -> Result<()> {

@@ -99,7 +99,7 @@ fn tick(app: &AppHandle) {
     // A schedule falling due only queues the run; `drain` starts it when there is room.
     for f in vault::list_files(&vault).into_iter().filter(|f| f.kind.as_deref() == Some("schedule")) {
         let path = PathBuf::from(&f.path);
-        if let Ok(text) = std::fs::read_to_string(&path)
+        if let Ok(text) = crate::vault::read_text(&path)
             && is_due(&text, Local::now())
             && !app.state::<Automation>().running_schedule(&path)
         {
@@ -143,7 +143,7 @@ fn drain(app: &AppHandle, vault: &Path) {
         room = room.saturating_sub(1);
         let path = PathBuf::from(&e.source);
         // Run by hand while it waited, or switched off: nothing left to do.
-        if !std::fs::read_to_string(&path).is_ok_and(|t| is_due(&t, Local::now())) {
+        if !crate::vault::read_text(&path).is_ok_and(|t| is_due(&t, Local::now())) {
             crate::inbox::finish(app, &e.id, true, "Not due any more.", None);
             continue;
         }
@@ -178,7 +178,7 @@ fn drain(app: &AppHandle, vault: &Path) {
 
 /// Starts a request that was saved for later. `None` when it is no longer waiting (`status: todo`).
 fn start_request(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option<String>> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     if vault::fm_get(&text, "status").as_deref() != Some("todo") {
         return Ok(None);
     }
@@ -254,7 +254,7 @@ const MAX_SESSIONS: usize = 10;
 /// Starts the schedule's prompt as a new request note, or for a schedule with a `query:` one per
 /// run of it with results. Returns the first session id, or `None` when the query found nothing.
 pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option<String>> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     let now = vault::now();
     // Recorded first, so a run that fails to start is not retried every tick.
     std::fs::write(path, vault::fm_set(&text, "last_run", &now))?;
@@ -266,7 +266,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
     // (title, prompt) of each session to start.
     let mut runs = vec![(stamp.clone(), prompt.clone())];
     if let Some(query) = get("query") {
-        let saved = mq::read_saved(&std::fs::read_to_string(vault::resolve(vault, &query)?)?)
+        let saved = mq::read_saved(&crate::vault::read_text(vault::resolve(vault, &query)?)?)
             .ok_or_else(|| Error::Other(format!("{query} has no mq block")))?;
         let results = mq::eval(vault, &saved.query, None, Some(&saved.glob), None, saved.aggregate)?;
         if results.is_empty() {
@@ -321,7 +321,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
         };
         let request = crate::write_request(&v, task)?;
         let started = crate::start_from_note(app.clone(), &v, &request, 0, RunOptions::default())?;
-        let text = std::fs::read_to_string(path)?;
+        let text = crate::vault::read_text(path)?;
         std::fs::write(path, vault::fm_set(&text, "last_session", &started.session_id))?;
         app.state::<Automation>().runs.lock().unwrap().insert(started.session_id.clone(), Run::Schedule { path: path.to_path_buf() });
         let _ = app.emit("vault://changed", json!({"path": path}));
@@ -338,7 +338,7 @@ pub fn list(app: &AppHandle, vault: &Path) -> Vec<Value> {
         .into_iter()
         .filter(|f| f.kind.as_deref() == Some("schedule"))
         .map(|f| {
-            let text = std::fs::read_to_string(&f.path).unwrap_or_default();
+            let text = crate::vault::read_text(&f.path).unwrap_or_default();
             let get = |k: &str| vault::fm_get(&text, k).filter(|v| !v.is_empty());
             json!({
                 "path": f.path,
@@ -390,7 +390,7 @@ pub fn create(vault: &Path, title: &str, when: &str, prompt: &str, project: &str
 }
 
 pub fn set_enabled(path: &Path, on: bool) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     let mut text = vault::fm_set(&text, "enabled", &on.to_string());
     // Turned back on: the next run counts from now, not from a run long ago.
     if on {

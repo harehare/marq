@@ -782,7 +782,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
         "read_note" => {
             let note = s("note");
             let path = find_any(vault, &note)?;
-            Ok(json!(std::fs::read_to_string(path)?))
+            Ok(json!(crate::vault::read_text(path)?))
         }
         "list_learnings" => {
             let project = p["project"].as_str().filter(|v| !v.is_empty());
@@ -861,7 +861,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
             all.extend(keys.clone());
             // Writes the changed keys into a note and says so.
             let write = |path: &Path, changed: &std::collections::BTreeMap<String, Vec<String>>| -> Result<()> {
-                std::fs::write(path, vault::apply_fields(&std::fs::read_to_string(path)?, changed))?;
+                std::fs::write(path, vault::apply_fields(&crate::vault::read_text(path)?, changed))?;
                 let _ = app.emit("vault://changed", json!({"path": path}));
                 Ok(())
             };
@@ -872,7 +872,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
                 if rel.starts_with("sessions/") {
                     return Err(Error::Other("session notes are filed with set_tags, from their own session".into()));
                 }
-                let current = vault::fields_of(&std::fs::read_to_string(&path)?, &all);
+                let current = vault::fields_of(&crate::vault::read_text(&path)?, &all);
                 let changed = vault::refile(&current, &change, &keys)?;
                 write(&path, &changed)?;
                 let mut now = current;
@@ -886,7 +886,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
             session::set_fields(vault, session, &changed)?;
             // Its request is filed the same way, so the two are found together.
             let request = session::find_origin(vault, &meta)
-                .filter(|path| std::fs::read_to_string(path).is_ok_and(|t| vault::fm_get(&t, "id").as_deref() == Some(meta.origin.as_str())));
+                .filter(|path| crate::vault::read_text(path).is_ok_and(|t| vault::fm_get(&t, "id").as_deref() == Some(meta.origin.as_str())));
             if let Some(path) = &request {
                 write(path, &changed)?;
             }
@@ -998,7 +998,7 @@ pub fn search_sessions_for(vault: &Path, q: &Query, project: Option<&str>, since
         .filter(|x| fl.matches_fields(&x.meta.fields) && q.matches_tags(x.meta.fields.get("tags").map_or(&[], Vec::as_slice)))
         .filter(|x| fl.workspaces.is_empty() || fl.matches_workspace(&vault::workspace_names(&files, x.meta.workspace.as_deref(), None)))
         .filter_map(|x| {
-            let content = std::fs::read_to_string(&x.path).ok()?;
+            let content = crate::vault::read_text(&x.path).ok()?;
             if !q.matches_text(&content) {
                 return None;
             }

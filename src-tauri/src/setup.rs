@@ -74,7 +74,7 @@ pub fn prepare(vault: &Path, project: &Path, cwd: &Path, env: &Environment, vars
     }
     let key = env.setup.join("\n");
     let marker = marker_path(vault, cwd);
-    let done = std::fs::read_to_string(&marker).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|m| m["commands"] == key);
+    let done = crate::vault::read_text(&marker).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|m| m["commands"] == key);
     if done {
         return Ok(());
     }
@@ -108,7 +108,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("secret"), project.path().join("link")).unwrap();
         let files: Vec<String> = [".env.local", "kept", "link", "missing"].iter().map(|s| s.to_string()).collect();
         assert_eq!(copy_files(project.path(), wt.path(), &files), [".env.local"]);
-        assert_eq!(std::fs::read_to_string(wt.path().join("kept")).unwrap(), "mine");
+        assert_eq!(crate::vault::read_text(wt.path().join("kept")).unwrap(), "mine");
         assert!(!wt.path().join("link").exists());
         // `..` and absolute paths never reach copy_files: the note's parser drops them.
         assert!(env("copy: [../x, /etc/passwd, ok]", true).copy == ["ok"]);
@@ -120,10 +120,10 @@ mod tests {
         let e = env("setup:\n  - echo a >> ran\n  - echo b >> ran", true);
         prepare(vault.path(), project.path(), wt.path(), &e, &json!({}), &quiet).unwrap();
         prepare(vault.path(), project.path(), wt.path(), &e, &json!({}), &quiet).unwrap();
-        assert_eq!(std::fs::read_to_string(wt.path().join("ran")).unwrap(), "a\nb\n");
+        assert_eq!(crate::vault::read_text(wt.path().join("ran")).unwrap(), "a\nb\n");
         let e = env("setup: echo c >> ran", true);
         prepare(vault.path(), project.path(), wt.path(), &e, &json!({}), &quiet).unwrap();
-        assert_eq!(std::fs::read_to_string(wt.path().join("ran")).unwrap(), "a\nb\nc\n");
+        assert_eq!(crate::vault::read_text(wt.path().join("ran")).unwrap(), "a\nb\nc\n");
     }
 
     #[test]

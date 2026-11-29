@@ -48,7 +48,7 @@ pub fn set_progress(vault: &Path, session: &str, text: &str) -> Result<()> {
 }
 
 pub fn progress(vault: &Path, session: &str) -> Option<String> {
-    let text = std::fs::read_to_string(progress_path(vault, session).ok()?).ok()?;
+    let text = crate::vault::read_text(progress_path(vault, session).ok()?).ok()?;
     (!text.trim().is_empty()).then_some(text)
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn without_comments(text: &str) -> String {
 
 /// The user's standing instructions without frontmatter or comments, if the note exists and has any.
 pub fn instructions(vault: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(vault.join(INSTRUCTIONS)).ok()?;
+    let text = crate::vault::read_text(vault.join(INSTRUCTIONS)).ok()?;
     let body = without_comments(vault::split_frontmatter(&text).1);
     let body = body.trim();
     (!body.is_empty()).then(|| clip(body))
@@ -134,7 +134,7 @@ mod tests {
         // An existing file is left alone.
         std::fs::write(&path, "mine").unwrap();
         ensure_instructions(dir.path()).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+        assert_eq!(crate::vault::read_text(&path).unwrap(), "mine");
     }
 
     #[test]

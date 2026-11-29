@@ -60,7 +60,7 @@ async fn list_files(vault: String) -> Result<Vec<vault::FileEntry>> {
 
 #[tauri::command]
 fn read_note(vault: String, path: String) -> Result<String> {
-    Ok(std::fs::read_to_string(vault::resolve(Path::new(&vault), &path)?)?)
+    Ok(crate::vault::read_text(vault::resolve(Path::new(&vault), &path)?)?)
 }
 
 #[tauri::command]
@@ -83,7 +83,7 @@ fn read_file(path: String) -> Result<String> {
     if !p.is_file() {
         return Err(error::Error::Other(format!("not a file: {path}")));
     }
-    let text = std::fs::read_to_string(&p).map_err(|e| match e.kind() {
+    let text = crate::vault::read_text(&p).map_err(|e| match e.kind() {
         std::io::ErrorKind::InvalidData => error::Error::Other(format!("not a text file: {path}")),
         _ => e.into(),
     })?;
@@ -129,7 +129,7 @@ fn create_note(vault: String, rel: String, kind: String) -> Result<String> {
 #[tauri::command]
 fn pin_mq_output(vault: String, path: String, line: usize, output: String) -> Result<String> {
     let p = vault::resolve(Path::new(&vault), &path)?;
-    let text = std::fs::read_to_string(&p)?;
+    let text = crate::vault::read_text(&p)?;
     let text = vault::pin_output(&text, line, &output).ok_or_else(|| error::Error::Other("no code block at that line".into()))?;
     std::fs::write(&p, &text)?;
     Ok(text)
@@ -229,7 +229,7 @@ fn start_from_note(app: AppHandle, vault: &str, path: &str, line: usize, opts: R
     let runner = app.state::<Runner>();
     let v = PathBuf::from(vault);
     let p = vault::resolve(&v, path)?;
-    let text = std::fs::read_to_string(&p)?;
+    let text = crate::vault::read_text(&p)?;
     let is_request = vault::fm_get(&text, "type").as_deref() == Some("request");
     // A request that names a playbook runs in the playbook's phases.
     let text = if is_request { workflow::with_playbook_phases(&v, &text)? } else { text };
@@ -389,7 +389,7 @@ fn render_context(vault: &Path, text: &str) -> String {
             vault::ContextItem::Note(n) => match vault::find_note(vault, n) {
                 Some(p) => {
                     let rel = p.strip_prefix(vault).unwrap_or(&p).to_slash();
-                    (rel, std::fs::read_to_string(&p).unwrap_or_default())
+                    (rel, crate::vault::read_text(&p).unwrap_or_default())
                 }
                 None => (n.clone(), format!("(note not found: {n})")),
             },
@@ -577,7 +577,7 @@ fn create_task(app: AppHandle, vault: &str, task: NewTask) -> Result<(String, St
 
 /// Replaces the `title:` in a request note's frontmatter; the file keeps its name.
 fn retitle_request(path: &Path, title: &str) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     let line = format!("title: {}", serde_json::to_string(title).unwrap());
     let mut done = false;
     let out: Vec<String> = text
@@ -1574,7 +1574,7 @@ async fn set_note_status(vault: String, path: String, status: String) -> Result<
             return Err(error::Error::Other(format!("unknown status: {status}")));
         }
         let p = vault::resolve(Path::new(&vault), &path)?;
-        let t = std::fs::read_to_string(&p)?;
+        let t = crate::vault::read_text(&p)?;
         let t = vault::fm_set(&t, "status", &status);
         std::fs::write(&p, vault::fm_set(&t, "updated", &vault::now()))?;
         Ok(())
@@ -1681,7 +1681,7 @@ fn find_session_origin(vault: &str, session_id: &str) -> Result<Option<OriginLoc
     let v = PathBuf::from(vault);
     let Ok(meta) = session::meta(&v, session_id) else { return Ok(None) };
     let Some(path) = session::find_origin(&v, &meta) else { return Ok(None) };
-    let text = std::fs::read_to_string(&path)?;
+    let text = crate::vault::read_text(&path)?;
     let line = vault::anchors(&text).into_iter().find(|a| a.id == meta.origin).map(|a| a.line).unwrap_or(0);
     Ok(Some(OriginLocation { path: path.to_string_lossy().into_owned(), line }))
 }

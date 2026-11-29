@@ -162,7 +162,7 @@ fn scan_cache() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, 
 }
 
 fn scan(vault: &Path, path: &Path, stamp: (std::time::SystemTime, u64), keys: &[String]) -> Scanned {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = crate::vault::read_text(path).unwrap_or_default();
     let entry = FileEntry {
         path: path.to_string_lossy().into_owned(),
         rel: path.strip_prefix(vault).unwrap_or(path).to_slash(),
@@ -283,6 +283,23 @@ pub fn list_files(vault: &Path) -> Vec<FileEntry> {
     files.extend(other_files(vault));
     files.sort_by(|a, b| a.rel.cmp(&b.rel));
     files
+}
+
+/// The most a text file may hold to be read whole. A larger one (a runaway log, a note that
+/// doubled itself) would freeze the app and use gigabytes of memory, so it is refused instead.
+pub const MAX_TEXT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// [`std::fs::read_to_string`], refusing files over [`MAX_TEXT_BYTES`].
+pub fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
+    let path = path.as_ref();
+    let len = std::fs::metadata(path)?.len();
+    if len > MAX_TEXT_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("{} is too large to open ({} MB; the limit is {} MB)", path.display(), len / (1024 * 1024), MAX_TEXT_BYTES / (1024 * 1024)),
+        ));
+    }
+    std::fs::read_to_string(path)
 }
 
 /// Resolves `path` and rejects anything outside `vault`.
@@ -463,7 +480,7 @@ pub fn write_doc(vault: &Path, doc: DocWrite, session: &str, origin: &str) -> Re
     if let Some(p) = path.filter(|p| !p.is_empty()) {
         let full = resolve(vault, p)?;
         if full.exists() {
-            let old = std::fs::read_to_string(&full)?;
+            let old = crate::vault::read_text(&full)?;
             if fm_get(&old, "type").as_deref() != Some("doc") {
                 return Err(Error::Other(format!("{p} is not a document written by an agent, so it is left as is")));
             }
@@ -644,7 +661,7 @@ pub fn find_note(vault: &Path, note: &str) -> Option<PathBuf> {
         list_files(vault)
             .into_iter()
             .map(|f| PathBuf::from(f.path))
-            .find(|f| std::fs::read_to_string(f).is_ok_and(|t| fm_get(&t, "id").as_deref() == Some(note)))
+            .find(|f| crate::vault::read_text(f).is_ok_and(|t| fm_get(&t, "id").as_deref() == Some(note)))
     })
 }
 
@@ -809,7 +826,7 @@ pub fn search(vault: &Path, query: &str, include_sessions: bool, max_files: usiz
         {
             continue;
         }
-        let Ok(content) = std::fs::read_to_string(&f.path) else { continue };
+        let Ok(content) = crate::vault::read_text(&f.path) else { continue };
         let (mut lines, mut more) = (vec![], 0);
         // No words: the note matches as a whole. Show its tags line, or where its text starts.
         if q.words.is_empty() {
@@ -912,14 +929,14 @@ mod tests {
         let v = dir.path();
         let d = write_doc(v, DocWrite { title: "API 設計メモ", content: "---\nfoo: 1\n---\n# Plan\n\nbody", folder: None, path: None, tags: &["#api".into()] }, "s1", "o1").unwrap();
         assert!(d.created && d.rel.starts_with("docs/") && d.rel.ends_with("-api-設計メモ.md"), "{}", d.rel);
-        let t = std::fs::read_to_string(v.join(&d.rel)).unwrap();
+        let t = crate::vault::read_text(v.join(&d.rel)).unwrap();
         assert_eq!(fm_get(&t, "type").as_deref(), Some("doc"));
         assert!(t.contains("# Plan\n\nbody") && !t.contains("foo: 1"));
         assert_eq!(fm_list(&t, "tags"), vec!["api"]);
 
         let again = write_doc(v, DocWrite { title: "API 設計メモ", content: "# Plan v2", folder: None, path: Some(&d.rel), tags: &[] }, "s2", "o1").unwrap();
         assert!(!again.created && again.rel == d.rel);
-        let t = std::fs::read_to_string(v.join(&d.rel)).unwrap();
+        let t = crate::vault::read_text(v.join(&d.rel)).unwrap();
         assert!(t.contains("# Plan v2") && t.contains("sessions: [s1, s2]"));
 
         std::fs::write(v.join("mine.md"), "---\ntype: note\n---\nhand written\n").unwrap();
@@ -1086,5 +1103,21 @@ mod tests {
         // Filters alone list the notes, at the first line of their text.
         let (hits, _) = search(v, "status:todo", false, 10, 10);
         assert_eq!((hits.len(), &hits[0].lines[0]), (1, &(8, "# Hover".to_string())));
+    }
+}
+
+#[cfg(test)]
+mod read_text_tests {
+    #[test]
+    fn a_file_over_the_limit_is_refused_instead_of_read() {
+        let dir = std::env::temp_dir().join(format!("marq-big-{}", super::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, big) = (dir.join("small.md"), dir.join("big.md"));
+        std::fs::write(&small, "hi").unwrap();
+        std::fs::File::create(&big).unwrap().set_len(super::MAX_TEXT_BYTES + 1).unwrap();
+        assert_eq!(super::read_text(&small).unwrap(), "hi");
+        let err = super::read_text(&big).unwrap_err();
+        assert!(err.to_string().contains("too large"), "{err}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

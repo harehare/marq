@@ -148,7 +148,7 @@ fn relink(vault: &Path, map: &HashMap<String, String>) -> Result<Vec<String>> {
         let now = f.rel.replace('\\', "/");
         let was = back.get(now.as_str()).copied().unwrap_or(&now).to_string();
         let file_moved = was != now;
-        let Ok(text) = std::fs::read_to_string(&f.path) else { continue };
+        let Ok(text) = crate::vault::read_text(&f.path) else { continue };
         let out = re.replace_all(&text, |c: &regex::Captures| {
             let whole = c[0].to_string();
             let target = &c[2];
@@ -235,7 +235,7 @@ mod tests {
         std::fs::write(v.join(rel), text).unwrap();
     }
     fn read(v: &Path, rel: &str) -> String {
-        std::fs::read_to_string(v.join(rel)).unwrap()
+        crate::vault::read_text(v.join(rel)).unwrap()
     }
 
     #[test]

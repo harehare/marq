@@ -291,7 +291,7 @@ fn run_check(command: &str, cwd: &Path, others: &[PathBuf], timeout: Duration, s
             }
         },
     };
-    let output = std::fs::read_to_string(&out_path).unwrap_or_default();
+    let output = crate::vault::read_text(&out_path).unwrap_or_default();
     let _ = std::fs::remove_file(&out_path);
     let note = if sandboxed && !cfg!(target_os = "macos") { "\n(the check ran without a sandbox: it is only available on macOS)" } else { "" };
     match result {
@@ -418,7 +418,7 @@ fn task_text(note: &str) -> String {
 
 /// Starts a separate session that checks the work against the acceptance criteria.
 fn start_acceptance(app: &AppHandle, vault: &Path, meta: &SessionMeta, v: &Verify, criteria: &str) -> Result<()> {
-    let note = session::find_origin(vault, meta).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let note = session::find_origin(vault, meta).and_then(|p| crate::vault::read_text(p).ok()).unwrap_or_default();
     let branch = meta.worktree.as_ref().map(|w| format!(" (branch {})", w.branch)).unwrap_or_default();
     let prompt = format!(
         "You are checking another agent's work against acceptance criteria it was not shown. Its work is in the \
@@ -473,7 +473,7 @@ fn review_prompt(task: &str, branch: &str) -> String {
 
 /// Starts a separate read-only session that tries to break the change.
 fn start_review(app: &AppHandle, vault: &Path, meta: &SessionMeta, v: &Verify) -> Result<()> {
-    let note = session::find_origin(vault, meta).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let note = session::find_origin(vault, meta).and_then(|p| crate::vault::read_text(p).ok()).unwrap_or_default();
     let branch = meta.worktree.as_ref().map(|w| format!(" (branch {})", w.branch)).unwrap_or_default();
     let prompt = review_prompt(&task_text(&note), &branch);
     let review = SessionMeta {
@@ -655,7 +655,7 @@ fn review_done(app: &AppHandle, vault: &Path, check: &SessionMeta, meta: &Sessio
     let passed = readable && kept.is_empty();
 
     let report = if readable {
-        let intent = session::find_origin(vault, meta).and_then(|p| std::fs::read_to_string(p).ok()).map(|n| task_text(&n)).unwrap_or_default();
+        let intent = session::find_origin(vault, meta).and_then(|p| crate::vault::read_text(p).ok()).map(|n| task_text(&n)).unwrap_or_default();
         let dropped = parsed.as_ref().map(|r| r.dropped.as_str()).unwrap_or_default();
         write_review(vault, check, meta, &review_report(&intent, &kept, merged, dropped), kept.len(), passed)
             .map_err(|e| eprintln!("review report: {e}"))
@@ -671,7 +671,7 @@ fn review_done(app: &AppHandle, vault: &Path, check: &SessionMeta, meta: &Sessio
                "report": report, "output": reply, "attempt": attempt, "of": v.retries + 1, "at": vault::now()}),
     )?;
     if let (Some(rel), Some(path)) = (&report, session::find_origin(vault, meta)) {
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = crate::vault::read_text(&path).unwrap_or_default();
         if vault::fm_get(&text, "type").as_deref() == Some("request") {
             std::fs::write(&path, vault::fm_set(&text, "review_report", &format!("\"[[{}]]\"", rel.trim_end_matches(".md"))))?;
             let _ = app.emit("vault://changed", json!({"path": path}));
@@ -715,7 +715,7 @@ fn write_review(vault: &Path, check: &SessionMeta, meta: &SessionMeta, body: &st
 /// and tells `automation`.
 fn settle(app: &AppHandle, vault: &Path, meta: &SessionMeta, outcome: &str, note: Option<&str>) -> Result<()> {
     if let Some(path) = session::find_origin(vault, meta) {
-        let text = std::fs::read_to_string(&path)?;
+        let text = crate::vault::read_text(&path)?;
         let is_request = vault::fm_get(&text, "type").as_deref() == Some("request");
         if is_request && meta.verify.is_some() && outcome != "done" {
             std::fs::write(&path, vault::fm_set(&text, "verified", outcome))?;
@@ -781,7 +781,7 @@ pub fn phase_prompt(vault: &Path, request: &Path, text: &str, phase: &str) -> St
     );
     for p in phases.iter().take_while(|p| *p != phase) {
         let rel = phase_doc(request, p);
-        if let Ok(doc) = std::fs::read_to_string(vault.join(&rel)) {
+        if let Ok(doc) = crate::vault::read_text(vault.join(&rel)) {
             let body = vault::split_frontmatter(&doc).1.trim();
             out.push_str(&format!("\n\n<context source=\"{rel}\" phase=\"{p}\">\n{body}\n</context>"));
         }
@@ -793,7 +793,7 @@ pub fn phase_prompt(vault: &Path, request: &Path, text: &str, phase: &str) -> St
 /// starting it when `phase_gate: auto`. Returns true when a new session took over.
 fn next_phase_of(app: &AppHandle, vault: &Path, meta: &SessionMeta, path: &Path) -> Result<bool> {
     let Some(phase) = &meta.phase else { return Ok(false) };
-    let text = std::fs::read_to_string(path)?;
+    let text = crate::vault::read_text(path)?;
     let phases = phases_of(&text);
     let Some(i) = phases.iter().position(|p| p == phase) else { return Ok(false) };
     let Some(next) = phases.get(i + 1) else { return Ok(false) };
@@ -942,7 +942,7 @@ fn parse_playbook(name: &str, text: &str, builtin: bool) -> Playbook {
 pub fn playbook(vault: &Path, name: &str) -> Option<Playbook> {
     let stem = name.trim().trim_end_matches(".md").rsplit('/').next().unwrap_or_default();
     [stem.to_string(), vault::slug(stem)].iter().find_map(|n| {
-        let own = std::fs::read_to_string(vault.join(PLAYBOOK_FOLDER).join(format!("{n}.md"))).ok();
+        let own = crate::vault::read_text(vault.join(PLAYBOOK_FOLDER).join(format!("{n}.md"))).ok();
         own.map(|t| parse_playbook(n, &t, false)).or_else(|| BUILTIN_PLAYBOOKS.iter().find(|(b, _)| b == n).map(|(b, t)| parse_playbook(b, t, true)))
     })
 }
@@ -1066,7 +1066,7 @@ pub fn write_spec(vault: &Path, title: &str, content: &str, path: Option<&str>, 
     }
     if let Some(p) = path.filter(|p| !p.trim().is_empty()) {
         let full = vault::resolve(vault, p)?;
-        let old = std::fs::read_to_string(&full)?;
+        let old = crate::vault::read_text(&full)?;
         if vault::fm_get(&old, "type").as_deref() != Some("spec") {
             return Err(Error::Other(format!("{p} is not a spec")));
         }
@@ -1116,7 +1116,7 @@ pub fn spec_tasks(text: &str) -> Vec<(bool, String)> {
 /// as cards linking back to the spec. Tasks already on the board are skipped. Returns the board
 /// and how many cards were added.
 pub fn spec_to_board(vault: &Path, spec: &Path) -> Result<(PathBuf, usize)> {
-    let text = std::fs::read_to_string(spec)?;
+    let text = crate::vault::read_text(spec)?;
     if vault::fm_get(&text, "type").as_deref() != Some("spec") {
         return Err(Error::Other("not a spec note (type: spec)".into()));
     }
@@ -1137,7 +1137,7 @@ pub fn spec_to_board(vault: &Path, spec: &Path) -> Result<(PathBuf, usize)> {
             }
             let p = boards::create(vault, &name, &[])?;
             let rel = p.strip_prefix(vault).unwrap_or(&p).to_slash();
-            std::fs::write(spec, vault::fm_set(&std::fs::read_to_string(spec)?, "board", &rel))?;
+            std::fs::write(spec, vault::fm_set(&crate::vault::read_text(spec)?, "board", &rel))?;
             p
         }
     };
@@ -1323,7 +1323,7 @@ phases: [research, plan, implement]\n---\n## Request\n\nAdd hover types.\n\n```m
         // New: a copy of marq's own to edit, else the template, whose hints are not instructions.
         assert_eq!(new_playbook(&dir, "Bug fix").unwrap(), dir.join("playbooks/bug-fix.md"));
         assert_eq!(playbook(&dir, "bug-fix").unwrap().title, "My fix", "an existing note is kept");
-        assert!(std::fs::read_to_string(new_playbook(&dir, "refactor").unwrap()).unwrap().contains("## baseline"));
+        assert!(crate::vault::read_text(new_playbook(&dir, "refactor").unwrap()).unwrap().contains("## baseline"));
         new_playbook(&dir, "Release notes").unwrap();
         let fresh = playbook(&dir, "release-notes").unwrap();
         assert_eq!((fresh.title.as_str(), fresh.rules.as_str()), ("Release notes", ""));

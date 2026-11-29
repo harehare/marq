@@ -93,7 +93,7 @@ fn skills(dir: &Path, agent: &str, add: &mut impl FnMut(Value)) {
     folders.sort();
     for folder in folders {
         // Reading through the path follows symlinks, as skill folders are often linked in.
-        let Ok(text) = std::fs::read_to_string(folder.join("SKILL.md")) else { continue };
+        let Ok(text) = crate::vault::read_text(folder.join("SKILL.md")) else { continue };
         let folder_name = folder.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         let (name, description, hint) = front(&text);
         add(entry(name.as_deref().unwrap_or(folder_name), description, hint, agent));
@@ -109,7 +109,7 @@ fn commands(dir: &Path, agent: &str, prefix: &str, ext: &str, add: &mut impl FnM
         }
         let Ok(rel) = p.strip_prefix(dir) else { continue };
         let name = rel.with_extension("").components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join(":");
-        let Ok(text) = std::fs::read_to_string(p) else { continue };
+        let Ok(text) = crate::vault::read_text(p) else { continue };
         let (description, hint) = if ext == "toml" { toml_front(&text) } else { let (_, d, h) = front(&text); (d, h) };
         add(entry(&format!("{prefix}{name}"), description, hint, agent));
     }

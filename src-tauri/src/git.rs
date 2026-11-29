@@ -269,14 +269,14 @@ pub fn sync_branch(wt: &Worktree) -> Result<Worktree> {
 
 /// `<repo>/.git/worktrees/<name>`, from the worktree's `.git` file.
 fn git_dir(wt: &Worktree) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(Path::new(&wt.path).join(".git")).ok()?;
+    let text = crate::vault::read_text(Path::new(&wt.path).join(".git")).ok()?;
     let dir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
     Some(if dir.is_absolute() { dir } else { Path::new(&wt.path).join(dir) })
 }
 
 /// Checked-out branch from the HEAD file, without opening the repository. None when detached or missing.
 pub fn head_branch(wt: &Worktree) -> Option<String> {
-    let head = std::fs::read_to_string(git_dir(wt)?.join("HEAD")).ok()?;
+    let head = crate::vault::read_text(git_dir(wt)?.join("HEAD")).ok()?;
     head.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
 }
 
@@ -300,7 +300,7 @@ fn untracked(repo: &Repository) -> Result<Vec<String>> {
 }
 
 fn line_count(path: &Path) -> u32 {
-    std::fs::read_to_string(path).map(|t| t.lines().count() as u32).unwrap_or(0)
+    crate::vault::read_text(path).map(|t| t.lines().count() as u32).unwrap_or(0)
 }
 
 /// The diff from `base` to the working tree (staged and unstaged), with renames detected.
@@ -804,10 +804,10 @@ mod tests {
         let wt = dest.path().join("wt");
         git(r, &["worktree", "add", "-b", "marq/y", &wt.to_string_lossy(), "HEAD"]).unwrap();
         carry_changes(r, &wt).unwrap();
-        assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "one\nedited\n");
-        assert_eq!(std::fs::read_to_string(wt.join("sub/new.txt")).unwrap(), "new\n");
+        assert_eq!(crate::vault::read_text(wt.join("a.txt")).unwrap(), "one\nedited\n");
+        assert_eq!(crate::vault::read_text(wt.join("sub/new.txt")).unwrap(), "new\n");
         // The original repo is left as it was.
-        assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "one\nedited\n");
+        assert_eq!(crate::vault::read_text(r.join("a.txt")).unwrap(), "one\nedited\n");
     }
 
     #[test]

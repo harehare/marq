@@ -50,7 +50,7 @@ fn ledger_path(vault: &Path, session: &str) -> Result<PathBuf> {
 pub fn ledger(vault: &Path, session: &str) -> Ledger {
     ledger_path(vault, session)
         .ok()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::vault::read_text(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
 }
@@ -95,7 +95,7 @@ pub(crate) fn run(command: &str, cwd: &Path, vars: &Value, timeout: Duration) ->
             }
         },
     };
-    let output = std::fs::read_to_string(&out_path).unwrap_or_default();
+    let output = crate::vault::read_text(&out_path).unwrap_or_default();
     let _ = std::fs::remove_file(&out_path);
     let tail: String = {
         let t = output.trim();
@@ -301,7 +301,7 @@ mod tests {
         let d = dir.path().to_string_lossy();
         let e = env(dir.path(), &format!("'echo $MARQ_SESSION_ID-$MARQ_PORT_1-{{id}} > {d}/out'"), "'true {id}'");
         provision(vault.path(), ID, dir.path(), &e, &json!({"MARQ_SESSION_ID": "56789abc", "MARQ_PORT_1": "20004"}), &no_progress).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.path().join("out")).unwrap().trim(), "56789abc-20004-56789abc");
+        assert_eq!(crate::vault::read_text(dir.path().join("out")).unwrap().trim(), "56789abc-20004-56789abc");
     }
 
     #[test]
@@ -340,7 +340,7 @@ mod tests {
         provision(vault.path(), ID, dir.path(), &e, &json!({}), &no_progress).unwrap();
         provision(vault.path(), ID, dir.path(), &e, &json!({}), &no_progress).unwrap();
         assert!(!dir.path().join("a_runs_56789abc").exists());
-        assert_eq!(std::fs::read_to_string(dir.path().join("b_runs_56789abc")).unwrap().lines().count(), 1);
+        assert_eq!(crate::vault::read_text(dir.path().join("b_runs_56789abc")).unwrap().lines().count(), 1);
     }
 
     #[test]

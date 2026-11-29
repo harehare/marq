@@ -92,7 +92,7 @@ pub fn path() -> PathBuf {
 
 /// The settings as JSON; empty when there is no file.
 pub fn read() -> Result<Value> {
-    let Ok(text) = std::fs::read_to_string(path()) else { return Ok(Value::Object(Default::default())) };
+    let Ok(text) = crate::vault::read_text(path()) else { return Ok(Value::Object(Default::default())) };
     let table: toml::Table = text.parse().map_err(|e| Error::Other(format!("{}: {e}", path().display())))?;
     serde_json::to_value(table).map_err(|e| Error::Other(e.to_string()))
 }
@@ -156,7 +156,7 @@ pub fn ensure() -> Result<PathBuf> {
 /// Sets `section.key` values, keeping the file's comments and layout; null removes a key.
 pub fn write(changes: &serde_json::Map<String, Value>) -> Result<()> {
     let p = ensure()?;
-    let text = edit(&std::fs::read_to_string(&p)?, changes).map_err(|e| Error::Other(format!("{}: {e}", p.display())))?;
+    let text = edit(&crate::vault::read_text(&p)?, changes).map_err(|e| Error::Other(format!("{}: {e}", p.display())))?;
     std::fs::write(&p, text)?;
     Ok(())
 }
@@ -200,7 +200,7 @@ fn to_toml(v: &Value) -> Option<toml_edit::Value> {
 /// Shells listed in /etc/shells, then common ones found on the shell PATH but not listed there
 /// (Homebrew does not add them). Windows has no such list, so only the PATH is searched.
 pub fn shells() -> Vec<String> {
-    let mut found: Vec<String> = std::fs::read_to_string("/etc/shells")
+    let mut found: Vec<String> = crate::vault::read_text("/etc/shells")
         .unwrap_or_default()
         .lines()
         .map(str::trim)

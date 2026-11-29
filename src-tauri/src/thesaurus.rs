@@ -74,7 +74,7 @@ impl Thesaurus {
     pub fn load(files: &[FileEntry]) -> Self {
         let mut sets: Vec<(Vec<String>, Vec<String>)> = vec![];
         for f in files.iter().filter(|f| f.kind.as_deref() == Some("glossary") || f.rel == GLOSSARY) {
-            for t in parse_glossary(&std::fs::read_to_string(&f.path).unwrap_or_default()) {
+            for t in parse_glossary(&crate::vault::read_text(&f.path).unwrap_or_default()) {
                 let mut words = vec![t.term.clone()];
                 words.extend(t.aliases.clone());
                 sets.push((words, t.narrower.clone()));

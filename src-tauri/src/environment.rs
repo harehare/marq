@@ -257,15 +257,15 @@ fn trust_key(e: &Environment) -> String {
 }
 
 fn trusted_vars(file: &Path, project: &str) -> Option<String> {
-    let map: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let map: serde_json::Value = serde_json::from_str(&crate::vault::read_text(file).ok()?).ok()?;
     map[knowledge::norm(project)].as_str().map(str::to_string)
 }
 
 /// Remembers that the user trusts the variables in `project`'s environment file as they are now.
 pub fn trust_in(file: &Path, project: &str) -> Result<()> {
-    let text = std::fs::read_to_string(vault::expand_home(project).join(FILE))?;
+    let text = crate::vault::read_text(vault::expand_home(project).join(FILE))?;
     let key = trust_key(&parse(&text, FILE, false));
-    let mut map: serde_json::Value = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut map: serde_json::Value = crate::vault::read_text(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
     map[knowledge::norm(project)] = serde_json::Value::String(key);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
@@ -284,7 +284,7 @@ pub fn load(vault: &Path, project: &str) -> Option<Environment> {
 }
 
 fn load_with(vault: &Path, project: &str, trust: &Path) -> Option<Environment> {
-    if let Ok(text) = std::fs::read_to_string(vault::expand_home(project).join(FILE)) {
+    if let Ok(text) = crate::vault::read_text(vault::expand_home(project).join(FILE)) {
         let mut e = parse(&text, &format!("{FILE} in the repository"), false);
         e.from_repo = true;
         e.trusted = (e.vars.is_empty() && e.resources.is_empty() && e.setup.is_empty() && e.verify.is_none()) || trusted_vars(trust, project).is_some_and(|k| k == trust_key(&e));
@@ -293,7 +293,7 @@ fn load_with(vault: &Path, project: &str, trust: &Path) -> Option<Environment> {
     let p = knowledge::norm(project);
     let mut general = None;
     for f in vault::list_files(vault).into_iter().filter(|f| f.kind.as_deref() == Some(KIND)) {
-        let Ok(text) = std::fs::read_to_string(&f.path) else { continue };
+        let Ok(text) = crate::vault::read_text(&f.path) else { continue };
         let np = vault::fm_get(&text, "project").unwrap_or_default();
         if np.is_empty() {
             general.get_or_insert_with(|| parse(&text, &f.rel, true));
@@ -466,7 +466,7 @@ mod tests {
         let vault = tempfile::tempdir().unwrap();
         let path = ensure_note(vault.path(), "~/dev/git/my app").unwrap();
         assert!(path.ends_with("environments/myapp.md"));
-        let text = std::fs::read_to_string(&path).unwrap();
+        let text = crate::vault::read_text(&path).unwrap();
         assert_eq!(vault::fm_get(&text, "type").as_deref(), Some(KIND));
         assert_eq!(vault::fm_get(&text, "project").as_deref(), Some("~/dev/git/my app"));
         let e = parse(&text, "n.md", true);
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(e.body, "## Rules");
         std::fs::write(&path, "mine").unwrap();
         ensure_note(vault.path(), "~/dev/git/my app").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+        assert_eq!(crate::vault::read_text(&path).unwrap(), "mine");
         assert!(ensure_note(vault.path(), "").unwrap().ends_with("environments/default.md"));
     }
 
@@ -484,7 +484,7 @@ mod tests {
         let project = repo.path().to_string_lossy().to_string();
         let path = ensure_repo_file(&project).unwrap();
         assert!(path.ends_with(".marq/environment.md"));
-        let e = parse(&std::fs::read_to_string(&path).unwrap(), "f", false);
+        let e = parse(&crate::vault::read_text(&path).unwrap(), "f", false);
         assert!(e.ports.is_empty() && e.vars.is_empty() && e.body == "## Rules");
         assert!(ensure_repo_file("").is_err() && ensure_repo_file("/no/such/dir").is_err());
     }

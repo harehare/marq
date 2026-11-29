@@ -115,7 +115,7 @@ pub fn backlinks(files: &[FileEntry], rel: &str) -> Backlinks {
         .collect();
     let mut out = Backlinks::default();
     for f in files.iter().filter(|f| !f.rel.starts_with("sessions/")) {
-        let Ok(text) = std::fs::read_to_string(&f.path) else { continue };
+        let Ok(text) = crate::vault::read_text(&f.path) else { continue };
         let mut fence = false;
         for (i, line) in crate::vault::split_frontmatter(&text).1.lines().enumerate() {
             if line.trim_start().starts_with("```") {
@@ -157,7 +157,7 @@ pub fn backlinks(files: &[FileEntry], rel: &str) -> Backlinks {
     }
     // Line numbers count from the end of the frontmatter above; make them the file's.
     for r in out.linked.iter_mut().chain(out.mentions.iter_mut()) {
-        let text = std::fs::read_to_string(&r.path).unwrap_or_default();
+        let text = crate::vault::read_text(&r.path).unwrap_or_default();
         let fm = text.len() - crate::vault::split_frontmatter(&text).1.len();
         r.line += text[..fm].lines().count();
     }

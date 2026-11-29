@@ -118,7 +118,7 @@ pub fn list(vault: &Path, only: Option<&Path>, status: &str, mention: bool) -> V
         if only.is_some_and(|o| o != Path::new(&f.path)) {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(&f.path) {
+        if let Ok(text) = crate::vault::read_text(&f.path) {
             out.extend(in_note(&f.rel, &text).into_iter().filter(keep));
         }
     }
