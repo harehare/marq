@@ -452,12 +452,25 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
   useEffect(() => {
     let alive = true;
     api.sessionEvents(vault, sessionId).then((ev) => alive && setEvents(ev)).catch((e) => setError(String(e)));
+    // Events arrive in bursts; adding them one by one re-renders the whole list each time, which
+    // freezes the window on a long session. They are collected and added once per frame.
+    let queue: SessionEvent[] = [];
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      const batch = queue;
+      queue = [];
+      if (!alive || batch.length === 0) return;
+      setEvents((prev) => {
+        // A message this view sent may already be in the log it reloaded after sending.
+        const fresh = batch.filter((ev) => !(ev.type === "marq_user" && prev.some((p) => p.type === "marq_user" && p.text === ev.text && p.timestamp === ev.timestamp)));
+        return fresh.length ? [...prev, ...fresh] : prev;
+      });
+    };
     const un1 = listen<{ session_id: string; event: SessionEvent }>("session://event", (e) => {
       if (e.payload.session_id !== sessionId) return;
-      const ev = e.payload.event;
-      // A message this view sent may already be in the log it reloaded after sending.
-      setEvents((prev) => (ev.type === "marq_user" && prev.some((p) => p.type === "marq_user" && p.text === ev.text && p.timestamp === ev.timestamp)
-        ? prev : [...prev, ev]));
+      queue.push(e.payload.event);
+      if (!frame) frame = requestAnimationFrame(flush);
     });
     // Reload on exit so marq_exit (written by the backend, not streamed) shows up.
     const un2 = listen<{ session_id: string }>("session://exit", (e) => {
@@ -465,6 +478,7 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
     });
     return () => {
       alive = false;
+      if (frame) cancelAnimationFrame(frame);
       un1.then((f) => f());
       un2.then((f) => f());
     };
