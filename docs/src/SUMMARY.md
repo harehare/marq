@@ -11,6 +11,7 @@
 - [mq queries](mq.md)
 - [Boards](boards.md)
 - [Workflows](workflows.md)
+- [Improvement loops](loops.md)
 
 # Reference
 

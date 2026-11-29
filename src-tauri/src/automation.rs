@@ -107,6 +107,7 @@ fn tick(app: &AppHandle) {
             crate::inbox::enqueue(app, "schedule", &path.to_string_lossy(), &title, "", None);
         }
     }
+    crate::loops::tick(app, &vault);
     drain(app, &vault);
 }
 

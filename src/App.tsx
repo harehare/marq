@@ -4,14 +4,14 @@ import { listen } from "@tauri-apps/api/event";
 import {
   Inbox, BookA, ClipboardList, ListOrdered, Lightbulb, ScrollText, FilePlus2, Braces, ChevronRight, FileText, Folder, MessageSquare, X,
   ArrowLeftRight, Sparkles, Plus, ChevronsDownUp, ChevronsUpDown, GitBranch, Trash2, FolderOpen, CornerUpLeft, Square, ExternalLink, Pencil, FolderInput, FolderPlus, CircleCheck, CheckCheck, CircleDashed, CircleSlash, RotateCw, GitPullRequest, GitCompare,
-  Palette, Settings as SettingsIcon, Check, Monitor, Sun, Moon, SquareTerminal, Columns3, Search, Timer, Play, Pause, Pin, PinOff,
+  Palette, Settings as SettingsIcon, Check, Monitor, Sun, Moon, SquareTerminal, Columns3, Search, Timer, Repeat, Play, Pause, Pin, PinOff,
   ArrowDownAZ, ArrowUpZA, ArrowDownUp, Clock, PanelLeftClose, PanelLeftOpen, PanelRightClose, Columns2, Rows2, StickyNote, NotebookPen, FolderGit2, History, Activity, PanelLeft, Server, ListFilter, Layers,
 } from "lucide-react";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { LucideIcon } from "lucide-react";
 import { VerifyBadge } from "./VerifyBadge";
-import { api, FileEntry, InboxEvent, Schedule, SessionInfo } from "./api";
+import { api, FileEntry, InboxEvent, Loop, Schedule, SessionInfo } from "./api";
 import { ScheduleDialog } from "./AutomationDialogs";
 import { setVaultFiles } from "./wikilinks";
 import { NoteEditor } from "./NoteEditor";
@@ -593,6 +593,7 @@ export default function App() {
   useEffect(() => setVaultFiles(files), [files]);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [loops, setLoops] = useState<Loop[]>([]);
   const [newSchedule, setNewSchedule] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>(() => loadTabs(vault).tabs);
   const [active, setActive] = useState<string | null>(() => loadTabs(vault).active);
@@ -714,12 +715,13 @@ export default function App() {
   // Files only; the session list is much slower.
   const refreshFiles = useCallback(async () => {
     if (!vault) return;
-    const [fs, ds, sc] = await Promise.all([api.listFiles(vault), api.listDirs(vault), api.schedulesList(vault)]);
+    const [fs, ds, sc, lp] = await Promise.all([api.listFiles(vault), api.listDirs(vault), api.schedulesList(vault), api.loopsList(vault)]);
     // Unchanged lists keep their identity, so nothing that takes them renders again for nothing.
     setFiles(same(fs));
     setFilesVault(vault);
     setDirs(same(ds));
     setSchedules(same(sc));
+    setLoops(same(lp));
   }, [vault]);
 
 
@@ -1808,6 +1810,7 @@ export default function App() {
             ["boards", "Boards", Columns3, 0],
             ["workspaces", "Workspaces", FolderGit2, 0],
             ["schedules", "Schedules", Timer, 0],
+            ["loops", "Loops", Repeat, 0],
             ["notes", "Notes", FileText, 0],
           ] as [string, string, LucideIcon, number][]).map(([id, label, Icon, n]) => (
             <button key={id} className={`rail-btn ${railPanel === id ? "on" : ""}`} title={label}
@@ -2013,6 +2016,27 @@ export default function App() {
             {schedules.length === 0 && (
               <div className="muted small" style={{ padding: "2px 12px 6px" }}>
                 Prompts that run on their own every so often while Marq is open. <a onClick={() => setNewSchedule(true)}>New schedule</a>
+              </div>
+            )}
+          </Collapsible>
+          <Collapsible title="Loops" panel="loops" icon={<Repeat size={11} />} count={loops.length} defaultOpen={false}>
+            {loops.map((l) => (
+              <a key={l.path} className={`inbox-row schedule-row ${l.enabled ? "" : "off"} ${current?.kind === "note" && current.path === l.path ? "on" : ""}`}
+                onClick={() => openNote(l.path)}
+                title={`${l.rel}\nToday ${l.today}/${l.max_per_day} · active ${l.active}/${l.max_active}${l.failed_in_a_row ? `\n${l.failed_in_a_row} failed in a row (stops at ${l.stop_after})` : ""}${l.halted ? `\nStopped: ${l.halted}` : ""}`}>
+                {l.active > 0 ? <span className="dot running" /> : <Repeat size={13} />}
+                <span className="ellipsis">{l.title ?? l.rel}</span>
+                <span className="spacer" />
+                <span className="muted small schedule-when">{l.halted ? "stopped" : !l.enabled ? "paused" : `${l.today}/${l.max_per_day} today`}</span>
+                <button className="icon row-action" title={l.enabled ? "Pause" : "Resume"}
+                  onClick={(e) => { e.stopPropagation(); api.loopSetEnabled(vault, l.path, !l.enabled).then(refreshFiles); }}>
+                  {l.enabled ? <Pause size={11} /> : <RotateCw size={11} />}
+                </button>
+              </a>
+            ))}
+            {loops.length === 0 && (
+              <div className="muted small" style={{ padding: "2px 12px 6px" }}>
+                A note with <code>type: loop</code> queues the cards agents file on a board, within a daily budget. See Improvement loops in the docs.
               </div>
             )}
           </Collapsible>
@@ -2236,7 +2260,7 @@ export default function App() {
           placeholder={{ spec: "e.g. Show types on hover", workspace: "e.g. mq + docs", playbook: "e.g. release-notes, or bug-fix to edit Marq's own", note: "e.g. notes/meeting-2026-10" }[naming.kind]}
           hint={{
             spec: "Saved in specs/ with Requirements, Design, Tasks and Acceptance to fill in (or ask an agent: /marq:spec). Break down puts the tasks on a board.",
-            playbook: "Saved as playbooks/<name>.md. Each ## heading is a phase, run in order in a new session; its text is what that session is told. Pick it with / in New task, or playbook: <name> in a request. The name of one of Marq's own (plan-first, bug-fix, refactor) gives you a copy to edit.",
+            playbook: "Saved as playbooks/<name>.md. Each ## heading is a phase, run in order in a new session; its text is what that session is told. Pick it with / in New task, or playbook: <name> in a request. The name of one of Marq's own (plan-first, bug-fix, refactor, discover) gives you a copy to edit.",
             workspace: "Saved in workspaces/. Set its project and directories in the note, or save them from the New task dialog instead.",
             note: "Folders are created as needed. .md is added if you leave it out.",
           }[naming.kind]}

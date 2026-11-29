@@ -60,6 +60,10 @@ export type Schedule = {
   path: string; rel: string; title: string | null; every: string | null; at: string | null; enabled: boolean;
   last_run: string | null; next_run: string | null; running: boolean;
 };
+export type Loop = {
+  path: string; rel: string; title: string | null; enabled: boolean; auto_queue: boolean; halted: string | null;
+  active: number; max_active: number; today: number; max_per_day: number; failed_in_a_row: number; stop_after: number;
+};
 export type FileEntry = {
   path: string; id: string | null; rel: string; title: string | null; kind: string | null; status: string | null;
   /** From the frontmatter `tags:` and `aliases:`. */
@@ -313,6 +317,8 @@ export const api = {
     invoke<string>("schedule_create", { vault, title, when, prompt, project, query }),
   /** The session id, or null when the schedule's query found nothing. */
   scheduleRun: (vault: string, path: string) => invoke<string | null>("schedule_run", { vault, path }),
+  loopsList: (vault: string) => invoke<Loop[]>("loops_list", { vault }),
+  loopSetEnabled: (vault: string, path: string, enabled: boolean) => invoke<void>("loop_set_enabled", { vault, path, enabled }),
   scheduleSetEnabled: (vault: string, path: string, enabled: boolean) => invoke<void>("schedule_set_enabled", { vault, path, enabled }),
   readConfig: () => invoke<Record<string, unknown>>("read_config"),
   /** Creates ~/.marq/config.toml from a template if missing. */

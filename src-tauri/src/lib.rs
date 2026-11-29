@@ -11,6 +11,7 @@ mod git;
 mod inbox;
 mod knowledge;
 mod links;
+mod loops;
 mod memory;
 mod mq;
 mod navigation;
@@ -1219,6 +1220,19 @@ fn schedule_set_enabled(app: AppHandle, vault: String, path: String, enabled: bo
 }
 
 #[tauri::command]
+async fn loops_list(vault: String) -> Result<Vec<serde_json::Value>> {
+    blocking(move || Ok(loops::list(Path::new(&vault)))).await
+}
+
+#[tauri::command]
+fn loop_set_enabled(app: AppHandle, vault: String, path: String, enabled: bool) -> Result<()> {
+    let p = vault::resolve(Path::new(&vault), &path)?;
+    loops::set_enabled(&p, enabled)?;
+    let _ = app.emit("vault://changed", serde_json::json!({"path": p}));
+    Ok(())
+}
+
+#[tauri::command]
 fn board_read(vault: String, path: String) -> Result<boards::Board> {
     boards::read(&vault::resolve(Path::new(&vault), &path)?)
 }
@@ -1890,6 +1904,8 @@ pub fn run() {
             schedule_create,
             schedule_run,
             schedule_set_enabled,
+            loops_list,
+            loop_set_enabled,
             read_config,
             config_path,
             write_config,
