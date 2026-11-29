@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "./api";
 import { getSettings, quote, useSettings, type Settings } from "./settings";
@@ -87,6 +89,14 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    // URLs in the output open in the default browser on click (the addon's default would call
+    // window.open, which the webview does not turn into a browser).
+    term.loadAddon(
+      new WebLinksAddon((e, uri) => {
+        if (e.button !== 0 || !/^https?:/i.test(uri)) return;
+        openUrl(uri).catch((err) => console.error("marq: could not open", uri, err));
+      }),
+    );
     term.open(host.current!);
     fit.fit();
     rendererRef.current = attachRenderer(term, wantsLigatures(t));
