@@ -2,6 +2,7 @@
 type: playbook
 title: Plan first
 description: Research, then plan, then implement, each with a fresh context
+phase_approve: [plan]
 ---
 # Plan first
 

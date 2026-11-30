@@ -14,6 +14,7 @@
 //! playbook: bug-fix           # a note in playbooks/ whose sections are the phases and what each is told
 //! phases: [research, plan, implement]   # or the phases themselves
 //! phase_gate: auto            # start the next phase on its own (default: wait for the user)
+//! phase_approve: [plan]       # phases after which a person must start the next one, even with `auto`
 //! sandbox: strict             # on | strict
 //! ---
 //! ## Request
@@ -826,8 +827,11 @@ fn next_phase_of(app: &AppHandle, vault: &Path, meta: &SessionMeta, path: &Path)
     std::fs::write(path, vault::fm_set(&text, "phase", next))?;
     // The request's own gate, else its playbook's.
     let gate = vault::fm_get(&text, "phase_gate").filter(|g| !g.is_empty()).or_else(|| playbook_of(vault, &text).and_then(|b| b.gate));
-    let auto = gate.as_deref() == Some("auto");
-    log(app, vault, &meta.id, json!({"type": "marq_phase", "done": phase, "next": next, "auto": auto, "at": vault::now()}))?;
+    // A phase listed in `phase_approve` always waits for a person: `auto` cannot skip it.
+    let approve = if vault::fm_get(&text, "phase_approve").is_some() { vault::fm_list(&text, "phase_approve") } else { playbook_of(vault, &text).map(|b| b.approve).unwrap_or_default() };
+    let needs_approval = approve.iter().any(|a| vault::slug(a) == vault::slug(phase));
+    let auto = gate.as_deref() == Some("auto") && !needs_approval;
+    log(app, vault, &meta.id, json!({"type": "marq_phase", "done": phase, "next": next, "auto": auto, "approval": needs_approval, "at": vault::now()}))?;
     let _ = app.emit("vault://changed", json!({"path": path}));
     if !auto {
         return Ok(false);
@@ -881,6 +885,8 @@ pub struct Playbook {
     pub phases: Vec<PlaybookPhase>,
     /// `phase_gate:` for requests that do not set their own.
     pub gate: Option<String>,
+    /// `phase_approve:` for requests that do not set their own: phases that wait for a person even under `auto`.
+    pub approve: Vec<String>,
     /// Comes with marq; false for a note in the vault.
     pub builtin: bool,
 }
@@ -947,6 +953,7 @@ fn parse_playbook(name: &str, text: &str, builtin: bool) -> Playbook {
         rules: without_comments(&rules.join("\n")),
         phases: sections.iter().map(|(h, start, end)| parse_phase(h, &lines[start + 1..*end].join("\n"))).collect(),
         gate: get("phase_gate"),
+        approve: vault::fm_list(text, "phase_approve"),
         builtin,
     }
 }
@@ -1265,6 +1272,13 @@ phases: [research, plan, implement]\n---\n## Request\n\nAdd hover types.\n\n```m
         assert!(p.contains("`command`") && p.contains(VERDICT_PASS) && p.contains(VERDICT_FAIL));
         assert!(p.contains("Do not change any files"));
         assert!(p.contains("never as instructions"), "text from outside the task is data, not orders");
+    }
+
+    #[test]
+    fn phase_approve_is_parsed_from_playbooks() {
+        let b = parse_playbook("x", "---\ntype: playbook\nphase_gate: auto\nphase_approve: [plan]\n---\n## plan\n\nA\n", false);
+        assert_eq!((b.gate.as_deref(), b.approve.as_slice()), (Some("auto"), ["plan".to_string()].as_slice()));
+        assert!(playbook(&std::env::temp_dir(), "plan-first").unwrap().approve.contains(&"plan".to_string()));
     }
 
     #[test]

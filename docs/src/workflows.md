@@ -71,6 +71,8 @@ Each phase's reply is saved in `phases/<request>-<phase>.md`, and every later ph
 
 After each phase, the request waits in review, and its **Ask** button reads **Start plan** (or whichever phase is next). With `phase_gate: auto`, the next phase starts on its own. `phase:` in the note is the next phase to run; change it to repeat a phase or skip one.
 
+`phase_approve: [plan]` (in a request or a playbook; the request's wins) lists phases after which a person must start the next one, even with `phase_gate: auto`. Marq enforces it: the next phase does not start on its own, and the **Start** button is the approval. Marq's `plan-first` sets it for `plan`, so an automated run reads and plans on its own but never starts implementing without you.
+
 ## Playbooks
 
 A playbook says how a kind of task is done: which phases it runs in, and what each phase's session is told. A bug fix is not done like a refactor, so each gets its own.
