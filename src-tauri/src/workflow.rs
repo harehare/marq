@@ -965,7 +965,7 @@ pub fn playbook(vault: &Path, name: &str) -> Option<Playbook> {
     let stem = name.trim().trim_end_matches(".md").rsplit('/').next().unwrap_or_default();
     [stem.to_string(), vault::slug(stem)].iter().find_map(|n| {
         let own = crate::vault::read_text(vault.join(PLAYBOOK_FOLDER).join(format!("{n}.md"))).ok();
-        own.map(|t| parse_playbook(n, &t, false)).or_else(|| BUILTIN_PLAYBOOKS.iter().find(|(b, _)| b == n).map(|(b, t)| parse_playbook(b, t, true)))
+        own.map(|t| parse_playbook(n, &t, false)).or_else(|| BUILTIN_PLAYBOOKS.iter().find(|(b, _)| b == n).map(|(b, t)| parse_playbook(b, &t.replace("\r\n", "\n"), true)))
     })
 }
 
