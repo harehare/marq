@@ -17,12 +17,12 @@ End your reply with the exact command that reproduces the bug, the output it pri
 
 ## diagnose
 
-Find the root cause. List the candidate causes, then rule them out one at a time with evidence from running the code (logs, a debugger, a narrower test), starting with the check that eliminates the most. Trace the symptom back to the first place the program goes wrong, not the place where it becomes visible. Do not fix anything yet, and remove any logging you added.
+Find the root cause. List the candidate causes, then rule them out with evidence from running the code (logs, a debugger, a narrower test). Each round, take the check that cuts the most remaining candidates, like a binary search, and read the evidence instead of guessing. Trace the symptom back to the first place the program goes wrong, not the place where it becomes visible. Ask whether the state that triggered the symptom is legitimate: if it should never exist, a check where it shows hides the bug, so find what produced it. Do not fix anything yet, and remove any logging you added.
 
-End your reply with the cause (file and line), the evidence that confirms it, and the causes you ruled out.
+End your reply with the cause (file and line), the evidence that confirms it, the causes you ruled out, and whether the same fault exists in other places.
 
 ## fix
 
-Fix the cause the diagnosis found, with the smallest change that does it. Keep the reproduction as a test when there is a cheap place for one. Then run the reproduction command again, and run the project's tests.
+Fix the cause the diagnosis found, with the smallest change that does it, and fix the same fault wherever else the diagnosis found it. Keep the reproduction as a test when there is a cheap place for one, and add it before the fix so the failing run is in the history. Then run the reproduction command again on the same surface you reproduced it on, and run the project's tests. A result that is inconclusive, or that was checked on a different surface, is not a pass: say so instead of reporting success. Unit tests show a branch works, not that the bug is gone.
 
-End your reply with what was wrong, what you changed, and the reproduction's output before and after the fix.
+End your reply with what was wrong, what you changed, and the reproduction's output before and after the fix, trimmed to the assertion and the counts.
