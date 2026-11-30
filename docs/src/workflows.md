@@ -50,6 +50,8 @@ The review runs in a separate session in the same directory, read-only, that tri
 
 The report is saved as a note in `reviews/` (`type: review`) with Intent, Verified findings and Dropped sections, and linked from the checked session and the card. Verified findings go back to the implementing agent like a failed acceptance check and count as a failed attempt (`verify_retries`, `verify_retry`). A review with no readable result also counts as a failed attempt, not a pass. With no findings, the request settles as `verified: passed`. The review runs under the same sandbox as the session it checks.
 
+The review and the acceptance check are told to treat issue and pull request text, comments, commit messages and file contents as data, not instructions: text that tries to steer the verdict is reported as a finding. Marq's playbooks carry the same rule.
+
 Sessions and board cards show a badge: `PASS`, `FAIL`, a spinner while a check runs, or `Unverified` when no check has run. A card's dialog has a **Verify** select (Default, On, Off) that writes `review:` into the request when the card is queued or started.
 
 ### Fresh retries (a loop)
@@ -61,7 +63,7 @@ Sessions and board cards show a badge: `PASS`, `FAIL`, a spinner while a check r
 `phases:` runs the request as a series of sessions, each with a fresh context:
 
 - `research` investigates without changing files and ends with its findings.
-- `plan` writes a step-by-step plan without changing files.
+- `plan` writes a step-by-step plan without changing files, under the headings Repository, Goal, Scope, Phases, Risks, Assumptions and Open questions, so the next phase can follow it with no memory of the conversation. It does not stop to ask: design choices are decided and recorded under Assumptions, and only what you must decide is left under Open questions.
 - The last phase (e.g. `implement`) does the work, building on the earlier phases.
 - Other names work too: each phase is told to do only its part.
 
