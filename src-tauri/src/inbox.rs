@@ -211,7 +211,8 @@ pub fn claim(app: &AppHandle, kind: &str, n: usize, ready: impl Fn(&Event) -> bo
         let mut changed = false;
         if reset {
             for e in events.iter_mut().filter(|e| e.kind == kind && e.status == "running") {
-                e.status = "pending".into();
+                // With a session it was started and the process that watched it is gone: it is over.
+                e.status = if e.session_id.is_some() && kind != "followup" { "done" } else { "pending" }.into();
                 changed = true;
             }
         }
@@ -235,6 +236,44 @@ pub fn finish(app: &AppHandle, id: &str, ok: bool, body: &str, session_id: Optio
         e.session_id = session_id.or_else(|| e.session_id.clone());
         e.updated = vault::now();
         true
+    });
+}
+
+/// Records the session a claimed event started and leaves it `running`: it ends with the session
+/// (see `finish_session`), so the inbox shows the run while it goes on.
+pub fn attach(app: &AppHandle, id: &str, session_id: String) {
+    app.state::<Inbox>().edit(app, |events| {
+        let Some(e) = events.iter_mut().find(|e| e.id == id) else { return false };
+        e.session_id = Some(session_id);
+        e.updated = vault::now();
+        true
+    });
+}
+
+/// Ends the running work event of `session` as `done`, or as `failed` with `why`. The event
+/// started by a schedule or a queued request, if there is one.
+pub fn finish_session(app: &AppHandle, session: &str, ok: bool, why: &str) -> Option<Event> {
+    let mut ended = None;
+    app.state::<Inbox>().edit(app, |events| {
+        let Some(e) = events.iter_mut().find(|e| e.status == "running" && e.session_id.as_deref() == Some(session)) else { return false };
+        e.status = if ok { "done" } else { "failed" }.into();
+        e.body = why.chars().take(500).collect();
+        e.updated = vault::now();
+        ended = Some(e.clone());
+        true
+    });
+    ended
+}
+
+/// A retry or the next phase carries a run on in a new session.
+pub fn rekey(app: &AppHandle, from: &str, to: &str) {
+    app.state::<Inbox>().edit(app, |events| {
+        let mut changed = false;
+        for e in events.iter_mut().filter(|e| e.status == "running" && e.session_id.as_deref() == Some(from)) {
+            e.session_id = Some(to.to_string());
+            changed = true;
+        }
+        changed
     });
 }
 

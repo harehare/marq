@@ -765,8 +765,12 @@ export default function App() {
     const un = listen<{ session_id: string; title: string; from: string }>("automation://started", (e) => {
       void notify(`Started: ${e.payload.title}`, `From ${e.payload.from}`);
     });
+    const done = listen<{ session_id: string; title: string; ok: boolean }>("automation://finished", (e) => {
+      void notify(e.payload.ok ? `Finished: ${e.payload.title}` : `Failed: ${e.payload.title}`, "Open it from the Inbox");
+    });
     return () => {
       un.then((f) => f());
+      done.then((f) => f());
     };
   }, []);
 
@@ -844,6 +848,10 @@ export default function App() {
     const s = sessions.find((x) => x.id === e.session_id);
     return sessions.length === 0 || (!!s && !s.review);
   }), [inboxEvents, sessions]);
+  // Runs the app started that have ended, newest first, so a run that finished while you looked
+  // elsewhere can still be found and opened.
+  const recentRuns = useMemo(() => inboxEvents.filter((e) => e.status === "done" && !!e.session_id
+    && (e.kind === "schedule" || e.kind === "request") && sessions.some((s) => s.id === e.session_id)).slice(0, 8), [inboxEvents, sessions]);
   // Requests already queued show as their event, not twice.
   const waitingFiles = useMemo(() => inboxFiles.filter((f) => !openEvents.some((e) => e.kind === "request" && e.source === f.path)), [inboxFiles, openEvents]);
   const inboxCount = openEvents.length + waitingFiles.length;
@@ -1883,7 +1891,7 @@ export default function App() {
           <button onClick={() => openTerminal(terminalCwd())} title="Terminal in the project New task last used (the vault if none)"><SquareTerminal size={14} /> Terminal</button>
         </div>
         <div className="side-scroll">
-          {inboxCount > 0 && (
+          {(inboxCount > 0 || recentRuns.length > 0) && (
             <Collapsible title="Inbox" panel="inbox" icon={<Inbox size={11} />} count={inboxCount}
               action={openEvents.some((e) => dismissable(e)) ? (
                 <button className="row-action" title="Dismiss all" onClick={(e) => { e.stopPropagation(); api.inboxClear(); }}><X size={12} /></button>
@@ -1893,10 +1901,10 @@ export default function App() {
                 const work = e.kind === "schedule" || e.kind === "request" || e.kind === "followup" || e.kind === "card";
                 const sub = work
                   ? e.status === "pending" ? (e.kind === "followup" ? `Follow-up due${e.body ? ` · ${summary(e.body, 50)}` : ""}` : "Queued")
-                    : e.status === "running" ? "Starting…" : `Failed${e.body ? ` · ${summary(e.body, 60)}` : ""}`
+                    : e.status === "running" ? (e.session_id ? "Running" : "Starting…") : `Failed${e.body ? ` · ${summary(e.body, 60)}` : ""}`
                   : e.kind === "result" ? summary(e.body, 80) || e.title
                   : !s ? summary(e.body, 80) || e.title : `${e.title}${e.body ? ` · ${summary(e.body, 60)}` : ""}`;
-                const dot = work ? (e.status === "failed" ? "error" : "status-todo") : e.kind === "approval" ? "waiting" : e.kind === "error" ? "error" : "status-review";
+                const dot = work ? (e.status === "failed" ? "error" : e.session_id ? "running" : "status-todo") : e.kind === "approval" ? "waiting" : e.kind === "error" ? "error" : "status-review";
                 return (
                   <a key={e.id} className={`inbox-row ib-${e.kind} ib-${e.status}`} title={e.body || e.title}
                     onClick={() => (e.session_id ? openSession(e.session_id, s?.title ?? "Session") : e.kind !== "followup" && openNote(e.kind === "card" ? e.source.slice(0, e.source.lastIndexOf("#")) : e.source))}>
@@ -1908,6 +1916,21 @@ export default function App() {
                     {dismissable(e) && (
                       <button className="row-action" title="Dismiss" onClick={(ev) => { ev.stopPropagation(); api.inboxResolve({ id: e.id, status: "dismissed" }); }}><X size={12} /></button>
                     )}
+                  </a>
+                );
+              })}
+              {recentRuns.map((e) => {
+                const s = sessions.find((x) => x.id === e.session_id);
+                return (
+                  <a key={e.id} className="inbox-row ib-recent" title={`${e.title}\nFinished ${e.updated.slice(0, 16).replace("T", " ")}`}
+                    onClick={() => e.session_id && openSession(e.session_id, s?.title ?? e.title)}>
+                    <span className="dot status-done" />
+                    <span className="inbox-text">
+                      <span className="ellipsis">{s?.title ?? e.title}</span>
+                      <span className="inbox-sub ellipsis">{e.kind === "schedule" ? "Schedule" : "Queued task"} · finished {e.updated.slice(11, 16)}</span>
+                    </span>
+                    <button className="row-action" title="Open what started it"
+                      onClick={(ev) => { ev.stopPropagation(); openNote(e.source); }}><FileText size={12} /></button>
                   </a>
                 );
               })}
@@ -2020,11 +2043,13 @@ export default function App() {
             action={<button className="section-action" title="New schedule" onClick={() => setNewSchedule(true)}><Plus size={13} /></button>}>
             {schedules.map((s) => (
               <a key={s.path} className={`inbox-row schedule-row ${s.enabled ? "" : "off"} ${current?.kind === "note" && current.path === s.path ? "on" : ""}`}
-                onClick={() => openNote(s.path)} title={`${s.rel}${s.last_run ? `\nLast run ${s.last_run.slice(0, 16).replace("T", " ")}` : ""}`}>
+                onClick={() => (s.last_session && sessions.some((x) => x.id === s.last_session) ? openSession(s.last_session, s.title ?? s.rel) : openNote(s.path))}
+                title={`${s.rel}${s.last_session ? "\nClick to open the last run" : ""}${s.last_run ? `\nLast run ${s.last_run.slice(0, 16).replace("T", " ")}` : ""}`}>
                 {s.running ? <span className="dot running" /> : <Timer size={13} />}
                 <span className="ellipsis">{s.title ?? s.rel}</span>
                 <span className="spacer" />
                 <span className="muted small schedule-when">{scheduleLabel(s)}</span>
+                <button className="icon row-action" title="Open the schedule note" onClick={(e) => { e.stopPropagation(); openNote(s.path); }}><FileText size={11} /></button>
                 <button className="icon row-action" title="Run now" disabled={s.running}
                   onClick={(e) => { e.stopPropagation(); runSchedule(s); }}><Play size={11} /></button>
                 <button className="icon row-action" title={s.enabled ? "Pause" : "Resume"}

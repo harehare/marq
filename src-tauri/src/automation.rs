@@ -71,14 +71,15 @@ pub fn start(app: &AppHandle) {
     app.listen("workflow://settled", move |e| {
         let Ok(v) = serde_json::from_str::<Value>(e.payload()) else { return };
         let Some(id) = v["session_id"].as_str() else { return };
-        on_turn_end(&handle, id);
+        let ok = v["outcome"].as_str() != Some("failed");
+        on_turn_end(&handle, id, ok, v["note"].as_str().unwrap_or(""));
     });
     let handle = app.clone();
     app.listen("session://exit", move |e| {
         let Ok(v) = serde_json::from_str::<Value>(e.payload()) else { return };
         let Some(id) = v["session_id"].as_str() else { return };
         if v["status"].as_str() == Some("error") {
-            on_turn_end(&handle, id);
+            on_turn_end(&handle, id, false, v["stderr"].as_str().unwrap_or("").trim().lines().last().unwrap_or("Stopped with an error"));
         }
     });
     // A retry or the next phase in a new session carries on the same run.
@@ -91,6 +92,8 @@ pub fn start(app: &AppHandle) {
         if let Some(run) = runs.remove(from) {
             runs.insert(to.to_string(), run);
         }
+        drop(runs);
+        crate::inbox::rekey(&handle, from, to);
     });
 }
 
@@ -149,14 +152,14 @@ fn drain(app: &AppHandle, vault: &Path) {
             continue;
         }
         match run_schedule(app, vault, &path) {
-            Ok(Some(id)) => crate::inbox::finish(app, &e.id, true, "", Some(id)),
+            Ok(Some(id)) => crate::inbox::attach(app, &e.id, id),
             Ok(None) => crate::inbox::finish(app, &e.id, true, "The query found nothing, so no session was started.", None),
             Err(err) => crate::inbox::finish(app, &e.id, false, &err.to_string(), None),
         }
     }
     for e in crate::inbox::claim(app, "request", room, |_| true) {
         match start_request(app, vault, Path::new(&e.source)) {
-            Ok(Some(id)) => crate::inbox::finish(app, &e.id, true, "", Some(id)),
+            Ok(Some(id)) => crate::inbox::attach(app, &e.id, id),
             Ok(None) => crate::inbox::finish(app, &e.id, true, "Already started.", None),
             Err(err) => crate::inbox::finish(app, &e.id, false, &err.to_string(), None),
         }
@@ -201,8 +204,11 @@ pub fn link(from: &str, title: &str, to: &str) -> String {
 }
 
 /// A session started here has finished its first turn: it no longer counts against the limit.
-fn on_turn_end(app: &AppHandle, session: &str) {
+fn on_turn_end(app: &AppHandle, session: &str, ok: bool, why: &str) {
     app.state::<Automation>().runs.lock().unwrap().remove(session);
+    if let Some(e) = crate::inbox::finish_session(app, session, ok, if ok { "" } else { why }) {
+        let _ = app.emit("automation://finished", json!({"session_id": session, "title": e.title, "ok": ok, "kind": e.kind}));
+    }
 }
 
 // ---- schedules ----
@@ -315,7 +321,11 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
             sandbox: get("sandbox").or_else(workflow::unattended_sandbox),
             phases: vault::fm_list(&text, "phases"),
             playbook: get("playbook"),
-            extra: ["verify_timeout", "verify_model", "phase_gate"].iter().filter_map(|k| Some((k.to_string(), get(k)?))).collect(),
+            extra: ["verify_timeout", "verify_model", "phase_gate"]
+                .iter()
+                .filter_map(|k| Some((k.to_string(), get(k)?)))
+                .chain([("schedule".to_string(), rel(vault, path))])
+                .collect(),
             workspace: get("workspace"),
             directories: crate::workspace::dirs_of(&text),
             ..Default::default()
@@ -350,6 +360,7 @@ pub fn list(app: &AppHandle, vault: &Path) -> Vec<Value> {
                 "at": get("at"),
                 "enabled": enabled(&text),
                 "last_run": get("last_run"),
+                "last_session": get("last_session"),
                 "next_run": next_run(&text).map(|t| t.to_rfc3339()),
                 "running": app.state::<Automation>().running_schedule(Path::new(&f.path)),
             })

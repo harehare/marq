@@ -58,7 +58,7 @@ export type NoteRef = { path: string; rel: string; title: string | null; line: n
 export type NoteLinks = { linked: NoteRef[]; mentions: NoteRef[]; outgoing: string[]; missing: string[] };
 export type Schedule = {
   path: string; rel: string; title: string | null; every: string | null; at: string | null; enabled: boolean;
-  last_run: string | null; next_run: string | null; running: boolean;
+  last_run: string | null; last_session: string | null; next_run: string | null; running: boolean;
 };
 export type Loop = {
   path: string; rel: string; title: string | null; enabled: boolean; auto_queue: boolean; halted: string | null;

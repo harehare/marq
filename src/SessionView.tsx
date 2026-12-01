@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUp, ArrowRight, Copy, ChevronDown, ListChecks, Circle, Square, FileText, FilePen, Terminal, Search, Globe, Wrench, ChevronRight, Bot, Loader2,
   Folder, FolderGit2, AlertCircle, GitBranch, PanelRight, ShieldQuestion, Check, X, FileOutput, RotateCw, CircleCheck, GitPullRequest, Upload,
-  Forward, MessageSquareReply, MessagesSquare, ExternalLink, MessageCircleQuestion,
+  Forward, MessageSquareReply, MessagesSquare, ExternalLink, MessageCircleQuestion, Timer,
 } from "lucide-react";
 import { api, Approval, SessionEvent, RelatedSession, SessionInfo, Worktree } from "./api";
 import { VerifyBadge } from "./VerifyBadge";
@@ -469,6 +469,17 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
   const [approvals, setApprovals] = useState<Approval[]>([]);
   // Review state lives in the session list, not in the streamed events.
   const [info, setInfo] = useState<SessionInfo | null>(null);
+  // The schedule that started this session, from its request note, so you can go back to it.
+  const [schedule, setSchedule] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSchedule(null);
+    api.sessionOrigin(vault, sessionId)
+      .then((o) => (o ? api.readNote(vault, o.path) : null))
+      .then((t) => live && setSchedule(t?.match(/^schedule:\s*"?(.+?)"?\s*$/m)?.[1] ?? null))
+      .catch(() => {});
+    return () => { live = false; };
+  }, [vault, sessionId]);
   // The other sessions, for sending this one's message to one of them.
   const [others, setOthers] = useState<SessionInfo[]>([]);
   // Sessions on the same branch or from the same note: the ones whose work can collide with this one's.
@@ -778,6 +789,11 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
           <div className="session-meta">
             <span className={`pill status-${status}`}>{status}</span>
             {info && !info.verifies && <VerifyBadge state={info.verification} />}
+            {schedule && (
+              <button className="pill" title={`Started by ${schedule}`} onClick={() => onOpenOrigin(`${vault}/${schedule}`, 0)}>
+                <Timer size={11} /> {schedule.replace(/^schedules\//, "").replace(/\.md$/, "")}
+              </button>
+            )}
             {info?.review_report && (
               <button className="pill" title={info.review_report} onClick={() => onOpenOrigin(`${vault}/${info.review_report}`, 0)}>Review report</button>
             )}
