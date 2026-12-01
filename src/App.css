@@ -2062,6 +2062,8 @@ button.icon.danger { color: var(--err); }
 .modal textarea.acceptance { width: 100%; min-height: 48px; font: inherit; font-size: 13px; resize: vertical; }
 .modal p { margin: -4px 0 0; }
 .modes { display: flex; gap: 6px; flex-wrap: wrap; }
+.check-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.check-chips .mode.small { font-size: 12px; padding: 2px 8px; }
 .mode.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .modal-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
 

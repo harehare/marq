@@ -117,6 +117,12 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
   const [verify, setVerify] = useState("");
   const [fresh, setFresh] = useState(false);
   const [acceptance, setAcceptance] = useState("");
+  // Checks are chips: off by default, and an input shows only for the ones that are on.
+  const [verifyOn, setVerifyOn] = useState(false);
+  const [acceptOn, setAcceptOn] = useState(false);
+  const [bookOn, setBookOn] = useState(false);
+  const [reviewSel, setReviewSel] = useState<"on" | "off" | undefined>(initialReview);
+  const reviewOn = (reviewSel ?? getSettings().verify?.review ?? "off") === "on";
   const [sandbox, setSandbox] = useState(() => stored(SANDBOX_KEY, ""));
   // A workspace fills in the project and the other directories; changing either leaves it as a one-off set.
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -256,7 +262,7 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
     verify: verify.trim() || undefined,
     verifyRetry: verify.trim() && fresh ? "fresh" : undefined,
     acceptance: acceptance.trim() || undefined,
-    review: initialReview,
+    review: reviewSel,
     sandbox: anyOther ? undefined : sandbox || undefined,
     playbook: book?.name,
     workspace: asChosen ? wsRel : undefined,
@@ -374,9 +380,16 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
   ].join(" · ");
   const checksSummary = [
     book && book.title,
-    verify.trim() && `${verify.trim()}${fresh ? " (fresh retries)" : ""}`,
+    verify.trim() && `verify: ${verify.trim()}${fresh ? " (fresh retries)" : ""}`,
     acceptance.trim() && "acceptance",
+    reviewOn && "review",
   ].filter(Boolean).join(" · ") || "None";
+  // The project's own check (its last one already fills the field), one click rather than typing.
+  const verifyIdeas = [envStatus?.verify].filter((v): v is string => !!v && v !== verify.trim());
+  const toggleVerify = () => {
+    if (verifyOn || verify.trim()) { setVerifyOn(false); setVerify(""); setFresh(false); return; }
+    setVerifyOn(true);
+  };
   const filedSummary = Object.entries(filed).map(([k, v]) => (k === "tags" ? v.split(/[,、]/).map((t) => `#${t.trim().replace(/^#/, "")}`).join(" ") : `${k}: ${v}`)).join(" · ") || "None";
   const sandboxSummary = SANDBOXES.find((m) => m.value === sandbox)?.label ?? "Off";
   const whereSummary = [asChosen ? chosen?.title : null, project.trim() || "the vault", dirs.length ? `+${dirs.length}` : null].filter(Boolean).join(" · ");
@@ -605,29 +618,56 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
             </Section>
 
             <Section id="checks" title="Checks" summary={checksSummary}>
-              <div className="project-row"
-                title="A playbook runs the task in phases. Each phase is a new session on the same worktree and gets the earlier phases' replies. After each one the request waits in review; Start on it runs the next (or phase_gate: auto in the note). Playbooks are notes in playbooks/; also picked with / in the prompt.">
-                <select className="model-select" value={book?.name ?? ""} onChange={(e) => setPlaybook(e.target.value)}>
-                  <option value="">No playbook</option>
-                  {playbooks.map((b) => (
-                    <option key={b.name} value={b.name}>{b.title}{b.phases.length ? `: ${b.phases.map((p) => p.name).join(" → ")}` : ""}</option>
-                  ))}
-                </select>
+              <div className="check-chips">
+                <button className={`mode ${verifyOn || verify.trim() ? "on" : ""}`} onClick={toggleVerify}
+                  title="Run a command when a turn ends; a failure goes back to the agent">Verify</button>
+                <button className={`mode ${acceptOn || acceptance.trim() ? "on" : ""}`}
+                  onClick={() => { if (acceptOn || acceptance.trim()) { setAcceptOn(false); setAcceptance(""); } else setAcceptOn(true); }}
+                  title="A separate session checks the work against criteria the agent does not see">Acceptance</button>
+                <button className={`mode ${reviewOn ? "on" : ""}`} onClick={() => setReviewSel(reviewOn ? "off" : "on")}
+                  title="An independent adversarial review after the other checks pass">Review</button>
+                <button className={`mode ${bookOn || book ? "on" : ""}`}
+                  onClick={() => { if (bookOn || book) { setBookOn(false); setPlaybook(""); } else setBookOn(true); }}
+                  title="Run the task in phases (notes in playbooks/); also picked with / in the prompt">Playbook</button>
               </div>
-              <div className="project-row">
-                <input value={verify} onChange={(e) => setVerify(e.target.value)} spellCheck={false}
-                  placeholder="After each turn, e.g. pnpm check"
-                  title="Runs in the session's directory when a turn ends. A failure goes back to the agent with its output, up to 2 times (verify_retries in the note for more)." />
-              </div>
-              {verify.trim() && (
-                <label className="check">
-                  <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
-                  Retry in a new session (fresh context)
-                </label>
+              {(verifyOn || verify.trim()) && (
+                <>
+                  <div className="project-row">
+                    <input value={verify} onChange={(e) => setVerify(e.target.value)} spellCheck={false} autoFocus={!verify}
+                      placeholder="Command, e.g. pnpm check"
+                      title="Runs in the session's directory when a turn ends. A failure goes back to the agent with its output, up to 2 times (verify_retries in the note for more)." />
+                  </div>
+                  {verifyIdeas.length > 0 && (
+                    <div className="check-chips">
+                      {verifyIdeas.map((v) => (
+                        <button key={v} className="mode small" onClick={() => setVerify(v)}
+                          title="From .marq/environment.md">{v}</button>
+                      ))}
+                    </div>
+                  )}
+                  {verify.trim() && (
+                    <label className="check">
+                      <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
+                      Retry in a new session (fresh context)
+                    </label>
+                  )}
+                </>
               )}
-              <textarea className="acceptance" rows={2} value={acceptance} onChange={(e) => setAcceptance(e.target.value)}
-                placeholder="Acceptance criteria (optional)"
-                title="Not shown to the agent: a separate session checks the work against them" />
+              {(acceptOn || acceptance.trim()) && (
+                <textarea className="acceptance" rows={2} value={acceptance} onChange={(e) => setAcceptance(e.target.value)} autoFocus={!acceptance}
+                  placeholder="Acceptance criteria" />
+              )}
+              {(bookOn || book) && (
+                <div className="project-row"
+                  title="Each phase is a new session on the same worktree and gets the earlier phases' replies. After each one the request waits in review; Start on it runs the next (or phase_gate: auto in the note).">
+                  <select className="model-select" value={book?.name ?? ""} onChange={(e) => setPlaybook(e.target.value)}>
+                    <option value="">Choose a playbook…</option>
+                    {playbooks.map((b) => (
+                      <option key={b.name} value={b.name}>{b.title}{b.phases.length ? `: ${b.phases.map((p) => p.name).join(" → ")}` : ""}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </Section>
 
             {!anyOther && (
