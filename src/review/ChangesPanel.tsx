@@ -6,7 +6,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import {
   GitBranch, GitCommitHorizontal, GitPullRequest, RefreshCw, FolderOpen, Terminal as TerminalIcon, Code2, Trash2,
   ChevronRight, AlertCircle, CheckCircle2, Pencil, ArrowUp, Check, Loader2, MessageSquareText, Send, TextCursorInput,
-  Search, ChevronUp, ChevronDown, X, Copy,
+  Search, ChevronUp, ChevronDown, X, Copy, ListTree, List, Folder,
 } from "lucide-react";
 import { api, Changes, Worktree } from "../api";
 import { countMatches, DiffComment, DiffView } from "./DiffView";
@@ -48,6 +48,29 @@ type Action = "commit" | "push" | "pr" | "remove" | "rename";
 
 const STATUS_LABEL: Record<string, string> = { A: "added", M: "modified", D: "deleted", R: "renamed", "?": "new" };
 
+type FileChange = Changes["files"][number];
+type TreeNode = { name: string; path: string; dirs: Map<string, TreeNode>; files: FileChange[] };
+
+/** The changed files as folders. */
+function buildTree(files: FileChange[]): TreeNode {
+  const root: TreeNode = { name: "", path: "", dirs: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.path.split("/");
+    let at = root;
+    for (const part of parts.slice(0, -1)) {
+      const path = at.path ? `${at.path}/${part}` : part;
+      if (!at.dirs.has(part)) at.dirs.set(part, { name: part, path, dirs: new Map(), files: [] });
+      at = at.dirs.get(part)!;
+    }
+    at.files.push(f);
+  }
+  return root;
+}
+
+const filesUnder = (n: TreeNode): FileChange[] => [...n.files, ...[...n.dirs.values()].flatMap(filesUnder)];
+
+const TREE_KEY = "marq.changes.tree";
+
 function storedComments(key: string): DiffComment[] {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -72,6 +95,15 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
   const [branchCopied, setBranchCopied] = useState(false);
   const [changes, setChanges] = useState<Changes | null>(null);
   const [open, setOpen] = useState<Record<string, string | null>>({});
+  // The files as a list of paths, or as folders that open and close.
+  const [tree, setTree] = useState(() => {
+    try {
+      return localStorage.getItem(TREE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [closedDirs, setClosedDirs] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState(title);
   const [notice, setNotice] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   // Successes fade on their own; errors and links stay until clicked.
@@ -241,6 +273,61 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
     return () => window.removeEventListener(FIND_EVENT, on);
   });
 
+  /** One changed file: its row, and its diff when open. In the tree it shows only its name, indented under its folder. */
+  const fileEl = (f: FileChange, depth: number) => (
+    <div key={f.path} className={`file ${isOpen(f.path) ? "open" : ""}`}>
+      <div className="file-row">
+        <button className="file-head" style={tree ? { paddingLeft: 8 + depth * 12 } : undefined} onClick={() => toggle(f.path)} title={f.path}>
+          <ChevronRight size={12} className="chev" />
+          <span className={`fstatus s-${f.status === "?" ? "new" : f.status}`} title={STATUS_LABEL[f.status]}>{f.status === "?" ? "A" : f.status}</span>
+          <span className="fpath ellipsis">{tree ? f.path.split("/").pop() : f.path}</span>
+          {comments.some((c) => c.file === f.path) && (
+            <span className="file-comments"><MessageSquareText size={11} /> {comments.filter((c) => c.file === f.path).length}</span>
+          )}
+          <span className="diffstat small"><span className="add">+{f.additions}</span> <span className="del">−{f.deletions}</span></span>
+        </button>
+        <button className="icon file-compose" title="Put this file's diff into the message box" onClick={() => composeDiff([f.path])}>
+          <TextCursorInput size={12} />
+        </button>
+      </div>
+      {isOpen(f.path) && (
+        <DiffView file={f.path} diff={open[f.path]!} comments={comments.filter((c) => c.file === f.path)}
+          onComment={(c) => setComments((cs) => [...cs, { ...c, id: crypto.randomUUID() }])}
+          onRemoveComment={(id) => setComments((cs) => cs.filter((c) => c.id !== id))} />
+      )}
+    </div>
+  );
+
+  /** A folder's folders (a chain of single folders shown as one, `src/review`) and then its files. */
+  const renderNode = (n: TreeNode, depth: number): React.ReactNode => (
+    <>
+      {[...n.dirs.values()].sort((a, b) => a.name.localeCompare(b.name)).map((d) => {
+        let node = d;
+        let name = d.name;
+        while (node.files.length === 0 && node.dirs.size === 1) {
+          node = [...node.dirs.values()][0];
+          name += `/${node.name}`;
+        }
+        const closed = closedDirs.has(node.path);
+        const all = filesUnder(node);
+        return (
+          <div key={node.path} className={`tree-dir ${closed ? "" : "open"}`}>
+            <button className="tree-dir-head" style={{ paddingLeft: 8 + depth * 12 }} title={node.path}
+              onClick={() => setClosedDirs((c) => { const next = new Set(c); if (!next.delete(node.path)) next.add(node.path); return next; })}>
+              <ChevronRight size={12} className="chev" />
+              <Folder size={12} className="tree-dir-icon" />
+              <span className="fpath ellipsis">{name}</span>
+              <span className="muted small">{all.length}</span>
+              <span className="diffstat small"><span className="add">+{all.reduce((a, f) => a + f.additions, 0)}</span> <span className="del">−{all.reduce((a, f) => a + f.deletions, 0)}</span></span>
+            </button>
+            {!closed && renderNode(node, depth + 1)}
+          </div>
+        );
+      })}
+      {[...n.files].sort((a, b) => a.path.localeCompare(b.path)).map((f) => fileEl(f, depth))}
+    </>
+  );
+
   return (
     <div className="changes">
       <div className="changes-head">
@@ -290,6 +377,8 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
         <button className="icon" onClick={() => composeDiff(changes?.files.map((f) => f.path) ?? [])} disabled={!changes?.files.length}
           title="Put the whole diff into the message box"><TextCursorInput size={13} /></button>
         <button className="icon" onClick={openSearch} disabled={!changes?.files.length} title="Search the diffs (⌘F)"><Search size={13} /></button>
+        <button className={`icon ${tree ? "on" : ""}`} onClick={() => setTree((t) => { try { localStorage.setItem(TREE_KEY, String(!t)); } catch {} return !t; })}
+          title={tree ? "Show the files as a list" : "Show the files as folders"}>{tree ? <List size={13} /> : <ListTree size={13} />}</button>
         <button className="icon" onClick={refresh} title="Refresh"><RefreshCw size={13} /></button>
       </div>
       {search !== null && (
@@ -346,29 +435,7 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
               onRemoveComment={(id) => setComments((cs) => cs.filter((c) => c.id !== id))} />
           </div>
         ))}
-        {!found && changes?.files.map((f) => (
-          <div key={f.path} className={`file ${isOpen(f.path) ? "open" : ""}`}>
-            <div className="file-row">
-              <button className="file-head" onClick={() => toggle(f.path)}>
-                <ChevronRight size={12} className="chev" />
-                <span className={`fstatus s-${f.status === "?" ? "new" : f.status}`} title={STATUS_LABEL[f.status]}>{f.status === "?" ? "A" : f.status}</span>
-                <span className="fpath ellipsis">{f.path}</span>
-                {comments.some((c) => c.file === f.path) && (
-                  <span className="file-comments"><MessageSquareText size={11} /> {comments.filter((c) => c.file === f.path).length}</span>
-                )}
-                <span className="diffstat small"><span className="add">+{f.additions}</span> <span className="del">−{f.deletions}</span></span>
-              </button>
-              <button className="icon file-compose" title="Put this file's diff into the message box" onClick={() => composeDiff([f.path])}>
-                <TextCursorInput size={12} />
-              </button>
-            </div>
-            {isOpen(f.path) && (
-              <DiffView file={f.path} diff={open[f.path]!} comments={comments.filter((c) => c.file === f.path)}
-                onComment={(c) => setComments((cs) => [...cs, { ...c, id: crypto.randomUUID() }])}
-                onRemoveComment={(id) => setComments((cs) => cs.filter((c) => c.id !== id))} />
-            )}
-          </div>
-        ))}
+        {!found && changes && (tree ? renderNode(buildTree(changes.files), 0) : changes.files.map((f) => fileEl(f, 0)))}
       </div>
 
       {comments.length > 0 && (

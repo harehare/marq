@@ -2462,3 +2462,42 @@ mark.mention { background: var(--accent-soft); color: var(--accent); font-weight
 .verify-badge.pass { background: var(--ok-soft); color: var(--ok); }
 .verify-badge.fail { background: var(--err-soft, var(--hover)); color: var(--err); }
 .verify-badge.running { background: var(--accent-soft); color: var(--fg-strong); }
+
+/* The first key of your own in New task, above the sections. */
+.key-picker { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.key-picker .field-label { margin-top: 0; }
+.key-picker .model-select, .key-picker .project-row input { width: 100%; }
+
+/* Tabs down the left: one row per tab, with room for the whole title. */
+main.side-tabs { flex-direction: row; }
+.tabs-side-slot { position: relative; flex: none; width: 220px; }
+.tabs-side {
+  position: absolute; inset: 0 auto 0 0; z-index: 20; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 1px; width: 220px; padding: 6px 6px; overflow-y: auto;
+  background: var(--bg-sunken); border-right: 1px solid var(--border);
+}
+.tabs-side .tab { max-width: none; min-width: 0; margin-bottom: 0; padding: 5px 6px 5px 8px; border: 1px solid transparent; }
+.tabs-side .tab.on { border-color: var(--border); }
+.tabs-side .tab .ellipsis { flex: 1; min-width: 0; }
+.tabs-side .tab-sep { align-self: stretch; height: 1px; width: auto; margin: 4px 2px; background: var(--border); }
+.tabs-side .sidebar-show { align-self: flex-start; margin-bottom: 4px; }
+.tabs-side-foot { margin-top: auto; padding-top: 6px; display: flex; justify-content: flex-end; }
+main.side-tabs > .pane { min-width: 0; }
+
+/* Hover mode: a slim column of icons that opens over the content while the pointer (or focus) is in it. */
+.tabs-side-slot.hover { width: 44px; }
+.tabs-side-slot.hover .tabs-side { width: 44px; overflow-x: hidden; transition: width 0.12s ease; }
+.tabs-side-slot.hover .tabs-side:hover, .tabs-side-slot.hover .tabs-side:focus-within { width: 240px; box-shadow: 4px 0 16px rgba(0, 0, 0, 0.18); }
+.tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) :is(.ellipsis, .tab-badge, .tab-close, .tabs-side-foot) { display: none; }
+.tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) .tab { justify-content: center; padding: 5px 0; }
+
+/* The changed files as folders (Changes panel). */
+.tree-dir-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 4px 8px; text-align: left;
+  color: var(--fg); background: transparent; border: none; cursor: pointer; font-size: 12px;
+}
+.tree-dir-head:hover { background: var(--accent-soft); }
+.tree-dir-head .chev { flex: none; transition: transform 0.1s; }
+.tree-dir.open > .tree-dir-head .chev { transform: rotate(90deg); }
+.tree-dir-head .fpath { flex: 1; min-width: 0; }
+.tree-dir-icon { flex: none; color: var(--muted); }

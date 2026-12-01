@@ -820,6 +820,7 @@ fn next_phase_of(app: &AppHandle, vault: &Path, meta: &SessionMeta, path: &Path)
     std::fs::create_dir_all(vault.join("phases"))?;
     let req = vault::DocWrite { title: &format!("{title} — {phase}"), content: reply, folder: Some("phases"), path: Some(&rel), tags: &[] };
     let doc = vault::write_doc(vault, req, &meta.id, &meta.origin)?;
+    let _ = vault::inherit_fields(vault, &doc.rel, &meta.fields);
     log(app, vault, &meta.id, json!({"type": "marq_doc", "path": doc.rel, "title": doc.title, "created": doc.created}))?;
 
     // A later turn of an earlier phase updates its document but does not move the request on again.

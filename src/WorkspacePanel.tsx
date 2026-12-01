@@ -2,18 +2,23 @@ import { useMemo, useState } from "react";
 import { ClipboardList, FileText, MessageSquare } from "lucide-react";
 import { SessionInfo } from "./api";
 import { useVaultFiles } from "./wikilinks";
-import { workspaceContents, workspaceTitle } from "./workspaces";
+import { topicContents, workspaceContents, workspaceTitle } from "./workspaces";
 
 /** How many rows of a list show before "Show all". */
 const FIRST = 15;
 
 /** A workspace note's side panel: the sessions that ran on it, the requests that name it and their documents. */
-export function WorkspacePanel({ path, sessions, onOpenSession, onOpenFile }: {
+export function WorkspacePanel({ path, sessions, topic, onOpenSession, onOpenFile }: {
   path: string; sessions: SessionInfo[]; onOpenSession: (id: string, title: string) => void; onOpenFile: (path: string) => void;
+  /** For a topic page (`type: topic`): the key of your own and its value, instead of a workspace. */
+  topic?: { key: string; value: string };
 }) {
   const files = useVaultFiles();
   const ws = files.find((f) => f.path === path);
-  const contents = useMemo(() => (ws ? workspaceContents(ws, files, sessions) : null), [ws, files, sessions]);
+  const contents = useMemo(
+    () => (!ws ? null : topic ? topicContents(ws, topic.key, topic.value, files, sessions) : workspaceContents(ws, files, sessions)),
+    [ws, files, sessions, topic?.key, topic?.value], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const [all, setAll] = useState<Record<string, boolean>>({});
   if (!ws || !contents) return null;
   const list = <T,>(key: string, items: T[], row: (x: T) => React.ReactNode) => (
@@ -28,7 +33,7 @@ export function WorkspacePanel({ path, sessions, onOpenSession, onOpenFile }: {
     <>
       <h4><MessageSquare size={11} /> Sessions <span className="count">{contents.sessions.length}</span></h4>
       {contents.sessions.length === 0 && (
-        <p className="muted small">No session has run on this workspace yet. Pick it under Workspace in New task.</p>
+        <p className="muted small">{topic ? `Nothing is filed under ${topic.key}: ${topic.value} yet. Pick it in New task.` : "No session has run on this workspace yet. Pick it under Workspace in New task."}</p>
       )}
       {list("sessions", contents.sessions, (s) => (
         <a key={s.id} className="session-card" onClick={() => onOpenSession(s.id, s.title)}>

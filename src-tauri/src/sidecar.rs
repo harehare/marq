@@ -823,6 +823,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
             let (title, content) = (s("title"), s("content"));
             let req = vault::DocWrite { title: &title, content: &content, folder: folder.as_deref(), path: opt("path"), tags: &tags };
             let doc = vault::write_doc(vault, req, session, &meta.origin)?;
+            let _ = vault::inherit_fields(vault, &doc.rel, &meta.fields);
             let line = json!({"type": "marq_doc", "path": doc.rel, "title": doc.title, "created": doc.created});
             session::append(&session::raw_path(vault, session), &line)?;
             let _ = app.emit("session://event", json!({"session_id": session, "event": line}));

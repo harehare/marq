@@ -469,6 +469,34 @@ pub struct DocWrite<'a> {
     pub tags: &'a [String],
 }
 
+/// Files a document an agent wrote under what its session is filed under: the user's own keys
+/// (`epic`, `area`…) and tags, added to what the document already has. A key the document already
+/// sets is left alone, so a document the agent or the user filed differently stays as it is.
+pub fn inherit_fields(vault: &Path, rel: &str, fields: &std::collections::BTreeMap<String, Vec<String>>) -> Result<()> {
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let full = resolve(vault, rel)?;
+    let text = read_text(&full)?;
+    let missing: std::collections::BTreeMap<String, Vec<String>> =
+        fields.iter().filter(|(k, vs)| !vs.is_empty() && k.as_str() != "tags" && fm_list(&text, k).is_empty()).map(|(k, vs)| (k.clone(), vs.clone())).collect();
+    let mut tags = fm_list(&text, "tags");
+    let before = tags.len();
+    for t in fields.get("tags").into_iter().flatten() {
+        if !tags.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+            tags.push(t.clone());
+        }
+    }
+    let mut out = apply_fields(&text, &missing);
+    if tags.len() != before {
+        out = fm_set_list(&out, "tags", &tags);
+    }
+    if out != text {
+        std::fs::write(&full, out)?;
+    }
+    Ok(())
+}
+
 pub fn write_doc(vault: &Path, doc: DocWrite, session: &str, origin: &str) -> Result<SavedDoc> {
     let DocWrite { title, content, folder, path, tags } = doc;
     let tags: Vec<String> = tags.iter().map(|t| t.trim().trim_start_matches('#').to_string()).filter(|t| !t.is_empty()).collect();
@@ -860,6 +888,26 @@ pub fn search(vault: &Path, query: &str, include_sessions: bool, max_files: usiz
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_document_takes_its_sessions_keys_but_keeps_its_own() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let v = dir.path();
+        let d = write_doc(v, DocWrite { title: "Plan", content: "x", folder: None, path: None, tags: &["a".to_string()] }, "s1", "req1").unwrap();
+        let fields = std::collections::BTreeMap::from([
+            ("epic".to_string(), vec!["checkout".to_string()]),
+            ("tags".to_string(), vec!["a".to_string(), "b".to_string()]),
+        ]);
+        inherit_fields(v, &d.rel, &fields).unwrap();
+        let text = read_text(v.join(&d.rel)).unwrap();
+        assert_eq!(fm_list(&text, "epic"), ["checkout"]);
+        assert_eq!(fm_list(&text, "tags"), ["a", "b"]);
+        // A key the document already has is not overwritten.
+        let other = std::collections::BTreeMap::from([("epic".to_string(), vec!["other".to_string()])]);
+        inherit_fields(v, &d.rel, &other).unwrap();
+        assert_eq!(fm_list(&read_text(v.join(&d.rel)).unwrap(), "epic"), ["checkout"]);
+    }
+
     #[test]
     fn docs_from_finds_a_tasks_documents() {
         use super::*;

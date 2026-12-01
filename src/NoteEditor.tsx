@@ -11,7 +11,7 @@ import { api, SessionInfo } from "./api";
 import { Preview } from "./markdown/Preview";
 import { editorHighlight, editorTheme } from "./editorTheme";
 import { Resizer, usePaneSize } from "./Resizer";
-import { CONTENT_WIDTHS, getSettings, setSettings, useSettings } from "./settings";
+import { CONTENT_WIDTHS, getSettings, organizeKeys, setSettings, useSettings } from "./settings";
 import { AskDialog, AskOptions } from "./AskDialog";
 import { CommentDialog } from "./CommentDialog";
 import { addComment, ALL_COMMENTS_REQUEST, commentRequest, findComments, hasMention, markSent, removeComment, subjectOf } from "./comments";
@@ -147,6 +147,8 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
   const [writers, setWriters] = useState<SessionInfo[]>([]);
   // For a workspace note: every session, for the panel to pick those that ran on it. Null for other notes.
   const [workspaceSessions, setWorkspaceSessions] = useState<SessionInfo[] | null>(null);
+  // For a topic page (type: topic): which key of your own it stands for, and its value.
+  const [topic, setTopic] = useState<{ key: string; value: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingJump, setPendingJump] = useState<number | null>(null);
   const ref = useRef<ReactCodeMirrorRef>(null);
@@ -226,7 +228,10 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
     const ids = fm.get("type") === "doc" ? (fm.get("sessions") ?? "").replace(/^\[|\]$/g, "").split(",").map((x) => x.trim()).filter(Boolean) : [];
     const by = [...new Set(ids)].reverse().flatMap((sid) => all.filter((x) => x.id === sid));
     setWriters((prev) => (JSON.stringify(prev) === JSON.stringify(by) ? prev : by));
-    const ofWorkspace = fm.get("type") === "workspace" ? all.filter((s) => s.workspace) : null;
+    const topicKey = fm.get("type") === "topic" ? organizeKeys(getSettings()).find((k) => fm.get(k)) : undefined;
+    const ofTopic = topicKey ? { key: topicKey, value: fm.get(topicKey)!.replace(/^["']|["']$/g, "") } : null;
+    setTopic((prev) => (JSON.stringify(prev) === JSON.stringify(ofTopic) ? prev : ofTopic));
+    const ofWorkspace = fm.get("type") === "workspace" ? all.filter((s) => s.workspace) : topicKey ? all : null;
     setWorkspaceSessions((prev) => (JSON.stringify(prev) === JSON.stringify(ofWorkspace) ? prev : ofWorkspace));
   }, [vault, plain, setSessions, setWriters]);
 
@@ -725,7 +730,7 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
                 <div className="muted small">{s.started.slice(0, 16).replace("T", " ")} · {s.status}</div>
               </a>
             ))}
-            {workspaceSessions && <WorkspacePanel path={path} sessions={workspaceSessions} onOpenSession={onOpenSession} onOpenFile={onOpenFile} />}
+            {workspaceSessions && <WorkspacePanel path={path} sessions={workspaceSessions} topic={topic ?? undefined} onOpenSession={onOpenSession} onOpenFile={onOpenFile} />}
             {!workspaceSessions && <h4>Sessions</h4>}
             {!workspaceSessions && sessions.length === 0 && (
               <p className="muted small">Hover a heading in the preview and choose Ask to start one.</p>

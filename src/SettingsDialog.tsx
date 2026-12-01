@@ -73,6 +73,14 @@ const SECTIONS: Section[] = [
     id: "tabs", title: "Tabs", icon: PanelTop,
     fields: [
       {
+        key: "tabs.position", label: "Where the tabs are", kind: "select", desc: "On the left, each tab is a row with its full title",
+        options: [{ value: "", label: "Along the top (default)" }, { value: "left", label: "Down the left, as a vertical list" }],
+      },
+      {
+        key: "tabs.side", label: "Tabs down the left", kind: "select", desc: "Only when the tabs are on the left",
+        options: [{ value: "", label: "Always open (default)" }, { value: "hover", label: "Icons only, open while the pointer is over them" }],
+      },
+      {
         key: "tabs.pinned_layout", label: "Pinned tabs", kind: "select", desc: "Pin a tab from its right-click menu",
         options: [{ value: "", label: "First in the tab bar (default)" }, { value: "row", label: "In a row above the others" }],
       },

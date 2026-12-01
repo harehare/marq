@@ -13,7 +13,7 @@ export type Settings = {
   worktree?: { dir?: string; default?: boolean; base?: "head" | "latest" };
   inbox?: { parallel?: number };
   chat?: { send?: SendKey };
-  tabs?: { pinned_layout?: "inline" | "row"; overflow?: "scroll" | "wrap" };
+  tabs?: { position?: "top" | "left"; side?: "fixed" | "hover"; pinned_layout?: "inline" | "row"; overflow?: "scroll" | "wrap" };
   terminal?: { font?: string; font_size?: number; ligatures?: boolean; cursor?: "block" | "bar" | "underline" };
   /** `review`: an independent adversarial review after the checks pass (default off). */
   verify?: { review?: "on" | "off" };

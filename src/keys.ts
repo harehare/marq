@@ -31,6 +31,7 @@ const DEFAULT_KEYS: Keymap = {
     "query.open": ["Cmd+Shift+Q"],
     "terminal.new": ["Cmd+T"],
     "tab.close": ["Cmd+W"],
+    "tab.reopen": ["Cmd+Shift+T"],
     "tab.next": ["Cmd+Shift+]", "Ctrl+Tab"],
     "tab.prev": ["Cmd+Shift+[", "Ctrl+Shift+Tab"],
     "tab.rename": ["Cmd+Shift+R"],

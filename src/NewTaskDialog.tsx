@@ -26,6 +26,8 @@ type Props = {
   initialReview?: "on" | "off";
   /** mq results to give the agent along with the prompt, in one session or one per file. */
   context?: QueryContext;
+  /** What the note or session open behind the dialog is filed under; the keys of your own start from it. */
+  initialFields?: Record<string, string[]>;
 };
 
 /** More sessions than this in one go is more likely a mistake than a plan. */
@@ -78,7 +80,7 @@ function stored(key: string, fallback: string) {
 }
 
 /** Starts a task. It is saved as a request note first, so the task stays in the knowledge base. */
-export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCompare, initialPrompt = "", initialReview, context }: Props) {
+export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCompare, initialPrompt = "", initialReview, context, initialFields }: Props) {
   const [prompt, setPrompt] = useState(initialPrompt || context?.prompt || "");
   const pastes = usePastes();
   // The latest few, shown under an empty box; ↑ / ↓ in the box walks through all of them.
@@ -183,10 +185,18 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
     try {
       last = JSON.parse(stored(FIELDS_KEY + project, "{}"));
     } catch {}
-    setFields((f) => ({ ...Object.fromEntries(ownKeys.filter((k) => typeof last[k] === "string").map((k) => [k, last[k]])), ...(f.tags ? { tags: f.tags } : {}) }));
+    // What the open note or session is filed under wins over the project's last task: "a new task for this work" stays in it.
+    const here = Object.fromEntries(ownKeys.filter((k) => initialFields?.[k]?.length).map((k) => [k, initialFields![k].join(", ")]));
+    setFields((f) => ({ ...Object.fromEntries(ownKeys.filter((k) => typeof last[k] === "string").map((k) => [k, last[k]])), ...here, ...(f.tags ? { tags: f.tags } : {}) }));
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The values already in the vault, to pick from.
-  const known = (key: string) => [...new Set(files.flatMap((f) => (key === "tags" ? f.tags : f.fields?.[key] ?? [])))].sort();
+  // The values already in the vault, to pick from: those touched most recently first for your own keys.
+  const known = (key: string) => {
+    if (key === "tags") return [...new Set(files.flatMap((f) => f.tags))].sort();
+    const latest = new Map<string, number>();
+    for (const f of files) for (const v of f.fields?.[key] ?? []) latest.set(v, Math.max(latest.get(v) ?? 0, f.modified));
+    return [...latest].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+  };
+  const mainKey = ownKeys[0];
   const filed: Record<string, string> = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
   // With mq results from several files: one session for all of them, or one per file.
   const [perFile, setPerFile] = useState(!!context?.perFile);
@@ -255,12 +265,28 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
     base: !worktree || baseMode === "head" ? undefined : baseMode === "latest" ? "latest" : baseBranch.trim() || undefined,
   };
 
+  // The first key's value gets a page of its own (type: topic) the first time it is used: notes of its own,
+  // and a side panel that lists the sessions, requests and documents filed under it.
+  const ensurePage = async () => {
+    const v = mainKey ? filed[mainKey] : undefined;
+    if (!mainKey || !v || v.includes(",")) return;
+    if (files.some((f) => f.kind === "topic" && f.fields?.[mainKey]?.includes(v))) return;
+    const slug = v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+    if (!slug) return;
+    try {
+      const abs = await api.createNote(vault, `${mainKey}/${slug}.md`, "topic");
+      const text = await api.readNote(vault, abs);
+      await api.writeNote(vault, abs, text.replace(/^title:.*$/m, `title: ${JSON.stringify(v)}\n${mainKey}: ${JSON.stringify(v)}`).replace(/\n---\n# .*\n/, `\n---\n# ${v}\n`));
+    } catch {} // already there, or not writable: the task goes on without a page
+  };
+
   const start = async () => {
     if (!prompt.trim()) return;
     saveTaskPrompt(prompt);
     setBusy(true);
     setStage("Saving the request…");
     try {
+      await ensurePage();
       try {
         localStorage.setItem(PROJECT_KEY, project);
         localStorage.setItem(BASE_KEY, baseMode);
@@ -319,6 +345,7 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
     setBusy(true);
     setStage(queue ? "Queueing the request…" : "Saving the request…");
     try {
+      await ensurePage();
       try {
         localStorage.setItem(PROJECT_KEY, project);
         localStorage.setItem(MODE_KEY, mode);
@@ -436,6 +463,7 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
           </div>
 
           <aside className="task-side">
+            {mainKey && <KeyPicker name={mainKey} value={fields[mainKey] ?? ""} options={known(mainKey)} onChange={(v) => setFields((f) => ({ ...f, [mainKey]: v }))} />}
             <Section id="where" title="Where" summary={whereSummary} defaultOpen>
               {workspaces.length > 0 && (
                 <div className="project-row">
@@ -562,7 +590,7 @@ export function NewTaskDialog({ vault, onClose, onStarted, onSaved, onStartedCom
             </Section>
 
             <Section id="organize" title="Organize" summary={filedSummary}>
-              {["tags", ...ownKeys].map((k) => (
+              {["tags", ...ownKeys.slice(1)].map((k) => (
                 <div className="project-row field-row" key={k}
                   title={k === "tags" ? "Tags for the request; its session is filed under them too" : `Written to the request as ${k}:, and taken over by its session. Several values: separate them with commas`}>
                   <label className="field-label">{k}</label>
@@ -698,6 +726,34 @@ function pathInput() {
 const SECTION_KEY = "marq.taskSection.";
 
 /** A group of settings: its title and a one-line summary, opened to change them. Remembers whether it was open. */
+/** The first key of your own (epic, area…), picked from the values the vault already uses, or typed as a new one. */
+function KeyPicker({ name, value, options, onChange }: { name: string; value: string; options: string[]; onChange: (v: string) => void }) {
+  const [typing, setTyping] = useState(false);
+  const listed = !value || options.includes(value);
+  const input = typing || !listed;
+  return (
+    <div className="key-picker" title={`Written to the request as ${name}:, and taken over by its session. Agents can set it too (set_tags).`}>
+      <label className="field-label">{name}</label>
+      {input ? (
+        <div className="project-row">
+          <input autoFocus={typing} value={value} onChange={(e) => onChange(e.target.value)} list={`task-key-${name}`}
+            placeholder={`a new ${name}`} spellCheck={false} />
+          <datalist id={`task-key-${name}`}>{options.map((v) => <option key={v} value={v} />)}</datalist>
+          {options.length > 0 && <button className="icon" title="Pick from the list" onClick={() => { setTyping(false); onChange(""); }}><X size={13} /></button>}
+        </div>
+      ) : (
+        <select className="model-select" value={value} onChange={(e) => {
+          if (e.target.value === "__new__") { setTyping(true); onChange(""); } else onChange(e.target.value);
+        }}>
+          <option value="">None</option>
+          {options.map((v) => <option key={v} value={v}>{v}</option>)}
+          <option value={"__new__"}>＋ New {name}…</option>
+        </select>
+      )}
+    </div>
+  );
+}
+
 function Section({ id, title, summary, defaultOpen = false, children }: {
   id: string; title: string; summary: string; defaultOpen?: boolean; children: React.ReactNode;
 }) {

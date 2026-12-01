@@ -694,6 +694,10 @@ export default function App() {
   const pinnedRow = tabSettings?.pinned_layout === "row";
   // Tabs that do not fit flow onto more rows, or scroll with a count of those out of sight.
   const wrapTabs = tabSettings?.overflow === "wrap";
+  // Tabs down the left of the content instead of along its top.
+  const sideTabs = tabSettings?.position === "left";
+  // Collapsed to icons until the pointer is over it, then open over the content (the content does not move).
+  const hoverTabs = sideTabs && tabSettings?.side === "hover";
   const themeMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
@@ -1173,8 +1177,23 @@ export default function App() {
   };
   const [dragTab, setDragTab] = useState<string | null>(null);
 
+  // The last tabs closed, newest last, for ⇧⌘T. Terminals and searches are not kept: there is nothing to come back to.
+  const closedTabs = useRef<Tab[]>([]);
+  const reopenTab = () => {
+    while (closedTabs.current.length) {
+      const t = closedTabs.current.pop()!;
+      if (tabs.some((x) => x.key === t.key)) continue;
+      if ((t.kind === "note" || t.kind === "board") && !files.some((f) => f.path === t.path)) continue;
+      openTab({ ...t, pinned: false } as Tab);
+      return;
+    }
+  };
+
   const closeTab = (key: string) => {
     const closing = tabs.find((t) => t.key === key);
+    if (closing && closing.kind !== "terminal" && closing.kind !== "search") {
+      closedTabs.current = [...closedTabs.current.filter((t) => t.key !== key), closing].slice(-20);
+    }
     // An untitled note or memo closed with nothing in it is not kept. After the editor's save on close lands.
     if (closing?.kind === "note" && vault) {
       const v = vault;
@@ -1541,6 +1560,7 @@ export default function App() {
     "query.open": { label: "mq query", run: () => openTab({ key: "query", kind: "query", title: "mq query" }) },
     "terminal.new": { label: "New terminal", run: () => openTerminal(terminalCwd()) },
     // In a terminal tab with split panes, ⌘W closes the focused pane first; the tab goes with its last pane.
+    "tab.reopen": { label: "Reopen the last closed tab", run: reopenTab },
     "tab.close": { label: "Close tab (or the focused terminal pane)", run: () => active && !terminalPane("close") && closeTab(active) },
     "terminal.splitRight": { label: "Terminal: split the pane, new one on the right", run: () => void terminalPane("splitRight") },
     "terminal.splitDown": { label: "Terminal: split the pane, new one below", run: () => void terminalPane("splitDown") },
@@ -2143,9 +2163,19 @@ export default function App() {
       </RailContext.Provider>
       {sidebarOpen && !railOn && <Resizer axis="x" sign={1} pane={sidebar}
         preview={(v) => sidebarRef.current && (sidebarRef.current.style.width = `${v}px`)} />}
-      <main>
+      <main className={sideTabs ? "side-tabs" : undefined}>
         {/* With no tabs, the bar has nothing to hold (unless it carries the show-sidebar button), so it is left out. */}
-        {tabs.length === 0 && !showSidebar ? null : pinnedRow ? (
+        {sideTabs ? (tabs.length === 0 && !showSidebar ? null : (
+          <div className={`tabs-side-slot ${hoverTabs ? "hover" : ""}`}>
+            <aside className="tabs-side" onDoubleClick={(e) => { if (e.target === e.currentTarget) void createUntitled(false); }}>
+              {showSidebar}
+              {pinned.map(tabEl)}
+              {pinned.length > 0 && unpinned.length > 0 && <span className="tab-sep" />}
+              {unpinned.map(tabEl)}
+              {splitControls && <div className="tabs-side-foot">{splitControls}</div>}
+            </aside>
+          </div>
+        )) : tabs.length === 0 && !showSidebar ? null : pinnedRow ? (
           <>
             {pinned.length > 0 && <TabStrip className="pinned-row" lead={showSidebar} trail={unpinned.length === 0 ? splitControls : undefined} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
               {pinned.map(tabEl)}
@@ -2291,7 +2321,9 @@ export default function App() {
         <ScheduleDialog vault={vault} queries={files.filter((f) => f.kind === "query")} onClose={() => setNewSchedule(false)} onCreated={(p) => { refreshFiles(); openNote(p); }} />
       )}
       {showNewTask && (
-        <NewTaskDialog vault={vault} initialPrompt={taskPrompt} initialReview={taskReview} context={taskContext ?? undefined}
+        <NewTaskDialog vault={vault} initialPrompt={taskPrompt}
+          initialFields={activeTab?.kind === "session" ? sessions.find((x) => x.id === activeTab.id)?.fields
+            : activeTab?.kind === "note" || activeTab?.kind === "board" ? files.find((f) => f.path === activeTab.path)?.fields : undefined} initialReview={taskReview} context={taskContext ?? undefined}
           onClose={() => { setShowNewTask(false); setTaskPrompt(""); setTaskReview(undefined); setTaskContext(null); taskAfter.current = null; }}
           onStarted={(id, title) => { refresh(); openSession(id, title); taskAfter.current?.(); }}
           onSaved={(rel, queued) => { refresh(); if (!queued) openNote(`${vault}/${rel}`); }}
