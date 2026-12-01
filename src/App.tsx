@@ -662,6 +662,9 @@ export default function App() {
   const [sending, setSending] = useState<{ excerpt: Excerpt; exclude?: string } | null>(null);
   const sidebar = usePaneSize("sidebar", 300, 200, 600);
   const sidebarRef = useRef<HTMLElement>(null);
+  // The width of the tabs down the left; the slot and the column inside it follow --tabs-w.
+  const sideTabsPane = usePaneSize("tabs-side", 220, 140, 480);
+  const sideTabsRef = useRef<HTMLDivElement>(null);
   // Hidden with ⌘B; remembered across launches.
   const [sidebarOpen, setSidebarOpenState] = useState(() => storedFlag("marq.sidebar", true));
   const setSidebarOpen = (v: boolean) => {
@@ -2191,7 +2194,9 @@ export default function App() {
       <main className={sideTabs ? "side-tabs" : undefined}>
         {/* With no tabs, the bar has nothing to hold (unless it carries the show-sidebar button), so it is left out. */}
         {sideTabs ? (tabs.length === 0 && !showSidebar ? null : (
-          <div className={`tabs-side-slot ${hoverTabs ? "hover" : ""}`}>
+          <>
+          <div ref={sideTabsRef} className={`tabs-side-slot ${hoverTabs ? "hover" : ""}`}
+            style={hoverTabs ? undefined : { "--tabs-w": `${sideTabsPane.size}px` } as React.CSSProperties}>
             <aside className="tabs-side" onDoubleClick={(e) => { if (e.target === e.currentTarget) void createUntitled(false); }}>
               {showSidebar}
               {pinned.map(tabEl)}
@@ -2200,6 +2205,9 @@ export default function App() {
               {splitControls && <div className="tabs-side-foot">{splitControls}</div>}
             </aside>
           </div>
+          {!hoverTabs && <Resizer axis="x" sign={1} pane={sideTabsPane}
+            preview={(v) => sideTabsRef.current?.style.setProperty("--tabs-w", `${v}px`)} />}
+          </>
         )) : tabs.length === 0 && !showSidebar ? null : pinnedRow ? (
           <>
             {pinned.length > 0 && <TabStrip className="pinned-row" lead={showSidebar} trail={unpinned.length === 0 ? splitControls : undefined} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
