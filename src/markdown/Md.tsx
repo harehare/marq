@@ -1,16 +1,9 @@
 import { memo, useMemo } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy } from "lucide-react";
+import { CodeBox, copyFrom } from "./CodeBox";
+import { remarkCallouts } from "./callout";
 import { remarkWikilinks, resolveWiki, useVaultFiles, WIKI_SCHEME } from "../wikilinks";
-
-/** Copies `text` and marks `el` as copied for a moment. */
-function copyFrom(el: HTMLElement, text: string) {
-  navigator.clipboard.writeText(text).then(() => {
-    el.classList.add("copied");
-    setTimeout(() => el.classList.remove("copied"), 1000);
-  }, () => {});
-}
 
 /** Inline code (a branch, a path, a command) copies itself when clicked, unless text was being selected. */
 const InlineCode: Components["code"] = ({ node: _node, ...props }) => (
@@ -21,22 +14,24 @@ const InlineCode: Components["code"] = ({ node: _node, ...props }) => (
   }} />
 );
 
-/** A code block with a copy button in its corner. */
-const CodeBlock: Components["pre"] = ({ node: _node, children, ...props }) => (
-  <div className="md-pre">
-    <pre {...props}>{children}</pre>
-    <button className="icon md-copy" title="Copy" onClick={(e) => {
-      const pre = e.currentTarget.previousElementSibling as HTMLElement | null;
-      if (pre) copyFrom(e.currentTarget, pre.textContent?.replace(/\n$/, "") ?? "");
-    }}><Copy size={12} /><Check size={12} /></button>
-  </div>
-);
+/** A code block with syntax colours and a copy button. */
+const CodeBlock: Components["pre"] = ({ node, children }) => {
+  const code: any = node?.children?.[0];
+  const text = (code?.children ?? []).map((c: any) => c.value ?? "").join("");
+  const cls: string[] = code?.properties?.className ?? [];
+  const lang = cls.find((c) => c.startsWith("language-"))?.slice(9);
+  return code?.tagName === "code" ? <CodeBox code={text} lang={lang} /> : <pre>{children}</pre>;
+};
+
+/** Wide tables scroll sideways instead of overflowing; numeric cells line up. */
+const Table: Components["table"] = ({ node: _node, ...props }) => <div className="table-wrap"><table {...props} /></div>;
 
 // The URL as a tooltip, so where a link goes shows before clicking. Web links open in the browser (see main.tsx).
 const COMPONENTS: Components = {
   a: ({ href, children }) => <a href={href} title={href} rel="noreferrer">{children}</a>,
   code: InlineCode,
   pre: CodeBlock,
+  table: Table,
 };
 
 const urlTransform = (url: string) => (url.startsWith(WIKI_SCHEME) ? url : defaultUrlTransform(url));
@@ -60,7 +55,7 @@ export const Md = memo(function Md({ children, onOpenNote }: { children: string;
     : COMPONENTS), [onOpenNote]);
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={onOpenNote ? [remarkGfm, remarkWikilinks] : [remarkGfm]} components={components}
+      <ReactMarkdown remarkPlugins={onOpenNote ? [remarkGfm, remarkCallouts, remarkWikilinks] : [remarkGfm, remarkCallouts]} components={components}
         urlTransform={urlTransform}>{children}</ReactMarkdown>
     </div>
   );

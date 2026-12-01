@@ -9,6 +9,8 @@ import { Mermaid } from "./Mermaid";
 import { resolveLink } from "../links";
 import { api } from "../api";
 import { remarkWikilinks, resolveWiki, useVaultFiles, WIKI_SCHEME } from "../wikilinks";
+import { CodeBox } from "./CodeBox";
+import { remarkCallouts } from "./callout";
 import { parseFrontmatter, segments, fenceMeta } from "./segments";
 
 type Props = {
@@ -150,9 +152,8 @@ function Pre({ node, children }: any) {
     );
   }
   return (
-    <div className="codeblock" data-line={line}>
-      {lang && <span className="codeblock-lang">{lang}</span>}
-      <pre>{children}</pre>
+    <div data-line={line}>
+      {code?.tagName === "code" ? <CodeBox code={textOf(code)} lang={lang} /> : <pre>{children}</pre>}
     </div>
   );
 }
@@ -228,16 +229,21 @@ function Link({ href, children }: any) {
   return <a href={href} rel="noreferrer" title={href}>{children as ReactNode}</a>;
 }
 
+/** Wide tables scroll sideways instead of overflowing the note. */
+function Table({ node, children }: any) {
+  return <div className="table-wrap" data-line={useLine(node)}><table>{children}</table></div>;
+}
+
 const COMPONENTS: Components = {
   h1: heading("h1"), h2: heading("h2"), h3: heading("h3"),
   h4: heading("h4"), h5: heading("h5"), h6: heading("h6"),
-  p: withLine("p"), li: withLine("li"), blockquote: withLine("blockquote"), table: withLine("table"),
+  p: withLine("p"), li: withLine("li"), blockquote: withLine("blockquote"), table: Table,
   pre: Pre,
   img: Img,
   a: Link,
 };
 
-const PLUGINS = [remarkGfm, remarkWikilinks];
+const PLUGINS = [remarkGfm, remarkCallouts, remarkWikilinks];
 
 // Parsing is the expensive part, so a segment whose text did not change is not parsed again.
 const Segment = memo(function Segment({ text, line }: { text: string; line: number }) {

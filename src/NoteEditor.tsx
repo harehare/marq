@@ -9,6 +9,7 @@ import { MessageSquarePlus, Eye, Columns2, PenLine, Save, Sparkles, PanelRight, 
 import { parseFrontmatter } from "./markdown/segments";
 import { api, SessionInfo } from "./api";
 import { Preview } from "./markdown/Preview";
+import { Outline } from "./markdown/Outline";
 import { editorHighlight, editorTheme } from "./editorTheme";
 import { Resizer, usePaneSize } from "./Resizer";
 import { CONTENT_WIDTHS, getSettings, organizeKeys, setSettings, useSettings } from "./settings";
@@ -716,6 +717,7 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
                 const l = previewLines();
                 setAsk({ line: l?.[0] ?? 0, options: false, excerpt: l ? { text, from: l[0], to: l[1] } : undefined });
               }} />
+            <Outline container={previewRef} text={previewText} />
             <Preview vault={vault} path={path} text={previewText} sessions={sessions} {...previewHandlers} />
           </div>
         )}

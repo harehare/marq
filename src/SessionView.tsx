@@ -3,13 +3,14 @@ import { isSendKey, sendHint, useSettings } from "./settings";
 import { attempt } from "./attempt";
 import { listen } from "@tauri-apps/api/event";
 import {
-  ArrowUp, ArrowRight, ChevronDown, ListChecks, Circle, Square, FileText, FilePen, Terminal, Search, Globe, Wrench, ChevronRight, Bot, Loader2,
+  ArrowUp, ArrowRight, Copy, ChevronDown, ListChecks, Circle, Square, FileText, FilePen, Terminal, Search, Globe, Wrench, ChevronRight, Bot, Loader2,
   Folder, FolderGit2, AlertCircle, GitBranch, PanelRight, ShieldQuestion, Check, X, FileOutput, RotateCw, CircleCheck, GitPullRequest, Upload,
   Forward, MessageSquareReply, MessagesSquare, ExternalLink, MessageCircleQuestion,
 } from "lucide-react";
 import { api, Approval, SessionEvent, RelatedSession, SessionInfo, Worktree } from "./api";
 import { VerifyBadge } from "./VerifyBadge";
 import { Md } from "./markdown/Md";
+import { copyFrom } from "./markdown/CodeBox";
 import { stepsOf } from "./progress";
 import { splitNext, type NextAction } from "./nextActions";
 import { ChangesPanel } from "./review/ChangesPanel";
@@ -315,6 +316,54 @@ type ListProps = {
   onError: (message: string) => void;
 };
 
+/** Three or more tool calls in a row fold into one line, so the replies stay in view. It stays open while a call is still running. */
+function ToolGroup({ tools }: { tools: ToolItem[] }) {
+  const [open, setOpen] = useState(false);
+  const running = tools.some((t) => t.result === undefined);
+  const counts = new Map<string, number>();
+  for (const t of tools) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
+  const summary = [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(", ");
+  const shown = open || running;
+  return (
+    <div className={`tool-group ${shown ? "open" : ""}`}>
+      <button className="tool-group-head" onClick={() => setOpen(!open)} disabled={running}>
+        <ChevronRight size={12} className="chev" />
+        <span className="tool-group-count">{tools.length} tool calls</span>
+        <span className="tool-arg">{summary}</span>
+        {running && <Loader2 size={12} className="spin" />}
+      </button>
+      {shown && <div className="tool-group-body">{tools.map((t, i) => <ToolRow key={i} item={t} />)}</div>}
+    </div>
+  );
+}
+
+/** Items with each run of three or more tool calls folded into one group. */
+type Shown = { it: Item; i: number } | { group: ToolItem[]; i: number };
+function groupTools(items: Item[]): Shown[] {
+  const out: Shown[] = [];
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].kind !== "tool") { out.push({ it: items[i], i }); continue; }
+    let j = i;
+    while (j < items.length && items[j].kind === "tool") j++;
+    if (j - i >= 3) out.push({ group: items.slice(i, j) as ToolItem[], i });
+    else for (let k = i; k < j; k++) out.push({ it: items[k], i: k });
+    i = j - 1;
+  }
+  return out;
+}
+
+/** An assistant reply, with a button to copy its Markdown on hover. */
+function Reply({ text, onOpenNote }: { text: string; onOpenNote: (path: string) => void }) {
+  return (
+    <div className="msg assistant">
+      <Md onOpenNote={onOpenNote}>{text}</Md>
+      <button className="icon msg-copy" title="Copy this reply" onClick={(e) => copyFrom(e.currentTarget, text)}>
+        <Copy size={12} /><Check size={12} />
+      </button>
+    </div>
+  );
+}
+
 /** The conversation. Memoized so typing in the composer does not render every message again;
  * a new event renders the list, and Md/ToolRow skip the messages that did not change. */
 const MessageList = memo(function MessageList({ vault, onNext, idle, events, onOpenOrigin, onOpenSession, onError }: ListProps) {
@@ -323,12 +372,14 @@ const MessageList = memo(function MessageList({ vault, onNext, idle, events, onO
   const lastNext = items.map((x) => x.kind).lastIndexOf("next");
   return (
     <>
-    {items.map((it, i) => {
+    {groupTools(items).map((sh) => {
+      if ("group" in sh) return <ToolGroup key={sh.i} tools={sh.group} />;
+      const { it, i } = sh;
       switch (it.kind) {
         case "user":
           return <div key={i} className="msg user"><Md onOpenNote={openNote}>{it.text}</Md></div>;
         case "text":
-          return <div key={i} className="msg assistant"><Md onOpenNote={openNote}>{it.text}</Md></div>;
+          return <Reply key={i} text={it.text} onOpenNote={openNote} />;
         case "tool":
           return <ToolRow key={i} item={it} />;
         case "next":
