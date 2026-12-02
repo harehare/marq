@@ -762,7 +762,9 @@ export default function App() {
 
   // Sessions the schedules and the inbox start on their own.
   useEffect(() => {
-    const un = listen<{ session_id: string; title: string; from: string }>("automation://started", (e) => {
+    const un = listen<{ session_id: string; title: string; from: string; quiet?: boolean }>("automation://started", (e) => {
+      // A quiet schedule speaks only when its run finds something.
+      if (e.payload.quiet) return;
       void notify(`Started: ${e.payload.title}`, `From ${e.payload.from}`);
     });
     const done = listen<{ session_id: string; title: string; ok: boolean }>("automation://finished", (e) => {
@@ -801,7 +803,8 @@ export default function App() {
       void notify(watch.current.sessions.find((x) => x.id === id)?.title ?? "Marq", body);
     };
     const uns = [
-      listen<{ session_id: string; result?: string }>("session://turn", (e) => {
+      listen<{ session_id: string; result?: string; silent?: boolean }>("session://turn", (e) => {
+        if (e.payload.silent) return;
         attention(e.payload.session_id, summary(e.payload.result ?? "") || "Finished", true);
       }),
       listen<{ session_id: string; status: string; stderr?: string }>("session://exit", (e) => {

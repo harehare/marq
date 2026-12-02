@@ -5,7 +5,9 @@
 //! where it waits for room and is started. A schedule is a note in `schedules/` (`type: schedule`)
 //! whose body is the prompt; it runs `every` so long, or daily `at` a time, as a request note like
 //! any other task. With `query:` naming a saved query note, it runs the query first and starts a
-//! session only when there are results, giving them to the agent.
+//! session only when there are results, giving them to the agent. With `quiet: true` the agent is
+//! told to end with `NO_REPLY` when nothing needs the user, and such a run is closed without a
+//! notification or an Inbox entry (see `silent`).
 
 use crate::vault::PathSlash;
 use std::collections::HashMap;
@@ -206,12 +208,52 @@ pub fn link(from: &str, title: &str, to: &str) -> String {
 /// A session started here has finished its first turn: it no longer counts against the limit.
 fn on_turn_end(app: &AppHandle, session: &str, ok: bool, why: &str) {
     app.state::<Automation>().runs.lock().unwrap().remove(session);
+    if ok && app.state::<Automation>().vault().is_some_and(|v| silent(&v, session)) {
+        crate::inbox::discard_session(app, session);
+        return;
+    }
     if let Some(e) = crate::inbox::finish_session(app, session, ok, if ok { "" } else { why }) {
         let _ = app.emit("automation://finished", json!({"session_id": session, "title": e.title, "ok": ok, "kind": e.kind}));
     }
 }
 
 // ---- schedules ----
+
+/// The line a quiet schedule's run ends with when nothing needs the user.
+pub const NO_REPLY: &str = "NO_REPLY";
+
+/// Added to the prompt of a `quiet: true` schedule.
+fn quiet_instruction() -> String {
+    format!(
+        "This runs on a schedule and should stay quiet unless something needs the user. If nothing does, \
+         end your reply with a line containing only {NO_REPLY}: the run is then closed without a notification \
+         or an Inbox entry. If something does need the user, say what and do not write {NO_REPLY}."
+    )
+}
+
+/// The reply's last non-empty line is `NO_REPLY` (bold, code or a full stop around it allowed).
+pub fn is_no_reply(reply: &str) -> bool {
+    reply
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .is_some_and(|l| l.trim_matches(|c| matches!(c, '*' | '`' | '_' | '.')).trim() == NO_REPLY)
+}
+
+/// A session on a request with `quiet: true` (a quiet schedule's run) whose last reply is
+/// `NO_REPLY`: it is closed without a notification or an Inbox entry.
+pub fn silent(vault: &Path, session: &str) -> bool {
+    let Ok(meta) = crate::session::meta(vault, session) else { return false };
+    let quiet = crate::session::find_origin(vault, &meta)
+        .and_then(|p| crate::vault::read_text(p).ok())
+        .is_some_and(|t| is_quiet(&t));
+    quiet && crate::session::read_events(vault, session).is_ok_and(|ev| crate::session::last_result(&ev).is_some_and(is_no_reply))
+}
+
+fn is_quiet(text: &str) -> bool {
+    vault::fm_get(text, "quiet").is_some_and(|v| v.trim() == "true")
+}
 
 /// `15m`, `2h`, `1d`, `1w`; at least five minutes.
 pub(crate) fn parse_every(s: &str) -> Option<chrono::Duration> {
@@ -269,6 +311,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
     let get = |k: &str| vault::fm_get(&text, k).filter(|v| !v.is_empty());
     let prompt = vault::split_frontmatter(&text).1.trim().to_string();
     let stamp = format!("{title} · {}", now[..16].replace('T', " "));
+    let quiet = is_quiet(&text);
 
     // (title, prompt) of each session to start.
     let mut runs = vec![(stamp.clone(), prompt.clone())];
@@ -305,6 +348,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
     let v = vault.to_string_lossy();
     let mut first = None;
     for (title, prompt) in runs {
+        let prompt = if quiet { format!("{prompt}\n\n{}", quiet_instruction()) } else { prompt };
         let task = NewTask {
             title,
             prompt,
@@ -325,6 +369,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
                 .iter()
                 .filter_map(|k| Some((k.to_string(), get(k)?)))
                 .chain([("schedule".to_string(), rel(vault, path))])
+                .chain(quiet.then(|| ("quiet".to_string(), "true".to_string())))
                 .collect(),
             workspace: get("workspace"),
             directories: crate::workspace::dirs_of(&text),
@@ -337,7 +382,7 @@ pub fn run_schedule(app: &AppHandle, vault: &Path, path: &Path) -> Result<Option
         app.state::<Automation>().runs.lock().unwrap().insert(started.session_id.clone(), Run::Schedule { path: path.to_path_buf() });
         let _ = app.emit("vault://changed", json!({"path": path}));
         let _ = app.emit("sessions://changed", &started.session_id);
-        let _ = app.emit("automation://started", json!({"session_id": started.session_id, "title": started.title, "from": rel(vault, path)}));
+        let _ = app.emit("automation://started", json!({"session_id": started.session_id, "title": started.title, "from": rel(vault, path), "quiet": quiet}));
         first.get_or_insert(started.session_id);
     }
     Ok(first)
@@ -359,6 +404,7 @@ pub fn list(app: &AppHandle, vault: &Path) -> Vec<Value> {
                 "every": get("every"),
                 "at": get("at"),
                 "enabled": enabled(&text),
+                "quiet": is_quiet(&text),
                 "last_run": get("last_run"),
                 "last_session": get("last_session"),
                 "next_run": next_run(&text).map(|t| t.to_rfc3339()),
@@ -415,6 +461,20 @@ pub fn set_enabled(path: &Path, on: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_reply() {
+        assert!(is_no_reply("NO_REPLY"));
+        assert!(is_no_reply("Checked CI: all green.\n\nNO_REPLY\n"));
+        assert!(is_no_reply("**NO_REPLY**"));
+        assert!(is_no_reply("`NO_REPLY`."));
+        assert!(!is_no_reply("NO_REPLY\n\nBut the deploy failed, please look."));
+        assert!(!is_no_reply("The build is red. NO_REPLY would hide it."));
+        assert!(!is_no_reply(""));
+        assert!(is_quiet("---\nquiet: true\n---\n"));
+        assert!(!is_quiet("---\nquiet: false\n---\n"));
+        assert!(!is_quiet("---\ntitle: x\n---\n"));
+    }
 
     #[test]
     fn intervals() {

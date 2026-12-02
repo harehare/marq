@@ -643,8 +643,9 @@ async fn handle(app: &AppHandle, ev: Value) {
                 if let Ok(Some(path)) = session::write_back(&v, &id) {
                     let _ = app.emit("vault://changed", json!({"path": path}));
                 }
-                // The final reply, for the notification.
-                let _ = app.emit("session://turn", json!({"session_id": id, "result": event["result"].as_str().unwrap_or("")}));
+                // The final reply, for the notification; none for a quiet schedule's NO_REPLY.
+                let silent = crate::automation::silent(&v, &id);
+                let _ = app.emit("session://turn", json!({"session_id": id, "result": event["result"].as_str().unwrap_or(""), "silent": silent}));
                 runner.busy.lock().unwrap().remove(&id);
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {

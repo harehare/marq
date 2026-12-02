@@ -207,6 +207,23 @@ Go through the Todo list on boards/sprint.md and move the cards that are ready t
 
 Each run saves a request note and starts a session from it, like **New task**. The request takes `verify`, `verify_retry`, `verify_retries`, `verify_timeout`, `verify_model`, `phases`, `playbook`, `phase_gate` and `sandbox` from the schedule; see [Workflows](workflows.md). An interval counts from the last run; a run is skipped while the previous one is still in its turn; runs missed while Marq was closed are made up once when it opens. The sidebar shows when each schedule runs next, with **Run now** and **Pause** on hover.
 
+### Quiet schedules
+
+A schedule that watches something (CI, a deploy, open issues) usually finds nothing to report. With `quiet: true` it stays silent until it does:
+
+```markdown
+---
+type: schedule
+title: "Watch CI"
+every: 30m
+quiet: true
+project: ~/dev/git/marq
+---
+Check the latest CI run on main. If it failed, say which job and why.
+```
+
+The agent is told to end its reply with a line containing only `NO_REPLY` when nothing needs you. Such a run is closed without a notification, an unread marker or an Inbox entry, and its "Started" notification is not shown either. The session and its request note are still saved, so you can look back at every run. A run that reports something (any other last line), fails or fails its check is shown as usual.
+
 ### Only when a query has results
 
 A schedule can name a saved query (see [mq queries](mq.md#run-agent-on-results)) with `query:`, or pick one in the dialog. The query runs first. With no results nothing starts, and the run counts as done until the next one; otherwise the agent gets the prompt followed by the results:

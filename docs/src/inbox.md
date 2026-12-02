@@ -52,6 +52,6 @@ Notes about the project itself are [knowledge notes](vault.md#knowledge-notes), 
 
 ## Notifications
 
-A system notification and a Dock badge tell you when a session finishes, stops with an error or needs an approval. The first notification is sent at once; ones that follow within five seconds are combined into a single "N updates" notification, so a schedule that starts several sessions does not bury the screen. Turn them off under **Settings → Notifications**.
+A system notification and a Dock badge tell you when a session finishes, stops with an error or needs an approval. The first notification is sent at once; ones that follow within five seconds are combined into a single "N updates" notification, so a schedule that starts several sessions does not bury the screen. Turn them off under **Settings → Notifications**. A [quiet schedule](sessions.md#quiet-schedules) whose run ends with `NO_REPLY` sends none and leaves nothing in the Inbox.
 
 A finished turn is not listed here. Sessions with changes to check wait under **Needs review** until you mark them done.

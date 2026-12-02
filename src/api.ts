@@ -58,6 +58,8 @@ export type NoteRef = { path: string; rel: string; title: string | null; line: n
 export type NoteLinks = { linked: NoteRef[]; mentions: NoteRef[]; outgoing: string[]; missing: string[] };
 export type Schedule = {
   path: string; rel: string; title: string | null; every: string | null; at: string | null; enabled: boolean;
+  /** `quiet: true`: a run that ends with NO_REPLY closes without a notification or an Inbox entry. */
+  quiet: boolean;
   last_run: string | null; last_session: string | null; next_run: string | null; running: boolean;
 };
 export type Loop = {

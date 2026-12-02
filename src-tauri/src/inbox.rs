@@ -265,6 +265,18 @@ pub fn finish_session(app: &AppHandle, session: &str, ok: bool, why: &str) -> Op
     ended
 }
 
+/// Removes the running work event of `session` without a trace: a quiet schedule's run that had
+/// nothing to report (see `automation::silent`).
+pub fn discard_session(app: &AppHandle, session: &str) {
+    app.state::<Inbox>().edit(app, |events| discard(events, session));
+}
+
+fn discard(events: &mut Vec<Event>, session: &str) -> bool {
+    let before = events.len();
+    events.retain(|e| !(e.status == "running" && e.session_id.as_deref() == Some(session)));
+    events.len() != before
+}
+
 /// A retry or the next phase carries a run on in a new session.
 pub fn rekey(app: &AppHandle, from: &str, to: &str) {
     app.state::<Inbox>().edit(app, |events| {
@@ -360,6 +372,20 @@ mod tests {
             created: "c".into(),
             updated: "u".into(),
         }
+    }
+
+    #[test]
+    fn discard_drops_only_the_running_event_of_the_session() {
+        let mut running = ev("schedules/ci.md", "");
+        running.kind = "schedule".into();
+        running.status = "running".into();
+        let mut other = running.clone();
+        other.session_id = Some("t".into());
+        let mut events = vec![running, other, ev("error:s", "")];
+        assert!(discard(&mut events, "s"));
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| !(e.status == "running" && e.session_id.as_deref() == Some("s"))));
+        assert!(!discard(&mut events, "s"));
     }
 
     #[test]
