@@ -28,7 +28,7 @@ Show types on hover.
 
 ## Checks
 
-With `verify:`, Marq runs the command in the session's directory (its worktree) when a turn ends. If the command fails, Marq sends its output back to the agent as a new message and checks again after that turn. This repeats until the check passes, or until it has failed `verify_retries` + 1 times. The session shows each check with its output, and the request records `verified: passed` or `verified: failed`.
+With `verify:`, Marq runs the command in the session's directory (its worktree) when a turn ends. If the command fails, Marq sends the end of its output back to the agent as a new message and checks again after that turn. The whole output is saved as `.marq/checks/<session>-<attempt>.log` in the vault (the newest 100 are kept), and the message gives its path, so the agent can search a long log instead of seeing only its tail. This repeats until the check passes, or until it has failed `verify_retries` + 1 times. The session shows each check with its output, and the request records `verified: passed` or `verified: failed`.
 
 A project can set a default check in its [environment note](sessions.md#a-check-for-every-request), so each request does not repeat it; `verify: off` in a request skips that default.
 

@@ -165,6 +165,8 @@ const MAX_RETRIES: u32 = 20;
 const DEFAULT_TIMEOUT: u64 = 600;
 /// Most of a check's output that goes back to the agent and into the log.
 const OUTPUT_TAIL: usize = 6000;
+/// Full outputs of failed checks kept in `.marq/checks/`; older ones are removed.
+const KEEP_CHECK_LOGS: usize = 100;
 
 /// `90`, `90s`, `10m` or `1h`, in seconds.
 fn parse_secs(s: &str) -> Option<u64> {
@@ -258,7 +260,14 @@ fn sandbox_profile(cwd: &Path, others: &[PathBuf]) -> String {
 /// Runs the check in `cwd` with the shell's PATH. Returns whether it exited 0, and its output.
 /// The command runs code from the worktree the agent changed (a package script, a Makefile), so a
 /// sandboxed session's check runs sandboxed too.
+#[cfg(test)]
 fn run_check(command: &str, cwd: &Path, others: &[PathBuf], timeout: Duration, sandboxed: bool) -> (bool, String) {
+    let (ok, full) = run_check_full(command, cwd, others, timeout, sandboxed);
+    (ok, tail(&full))
+}
+
+/// `run_check` with the whole output, for saving it to a file.
+fn run_check_full(command: &str, cwd: &Path, others: &[PathBuf], timeout: Duration, sandboxed: bool) -> (bool, String) {
     let out_path = std::env::temp_dir().join(format!("marq-verify-{}.log", vault::new_id()));
     let Ok(out) = std::fs::File::create(&out_path) else { return (false, "could not create a file for the output".into()) };
     let Ok(err) = out.try_clone() else { return (false, "could not create a file for the output".into()) };
@@ -296,9 +305,46 @@ fn run_check(command: &str, cwd: &Path, others: &[PathBuf], timeout: Duration, s
     let _ = std::fs::remove_file(&out_path);
     let note = if sandboxed && !cfg!(target_os = "macos") { "\n(the check ran without a sandbox: it is only available on macOS)" } else { "" };
     match result {
-        Ok(ok) => (ok, format!("{}{note}", tail(&output))),
-        Err(e) => (false, format!("{}\n{e}{note}", tail(&output))),
+        Ok(ok) => (ok, format!("{}{note}", output.trim_end())),
+        Err(e) => (false, format!("{}\n{e}{note}", output.trim_end())),
     }
+}
+
+/// Saves a failed check's whole output as `.marq/checks/<session>-<attempt>.log` in the vault, so
+/// the agent can search what the tail it is given leaves out. Keeps the newest `KEEP_CHECK_LOGS`.
+fn save_check_log(vault: &Path, session: &str, attempt: u32, output: &str) -> Option<PathBuf> {
+    let dir = vault.join(".marq/checks");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{}-{attempt}.log", vault::slug(session)));
+    std::fs::write(&path, output).ok()?;
+    prune_check_logs(&dir, KEEP_CHECK_LOGS);
+    Some(path)
+}
+
+fn prune_check_logs(dir: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut logs: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    if logs.len() <= keep {
+        return;
+    }
+    logs.sort();
+    for (_, p) in &logs[..logs.len() - keep] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// What the agent is told when the check fails: the end of the output, and where the rest is.
+fn check_feedback(command: &str, output: &str, log: Option<&Path>) -> String {
+    let mut text = format!("The check `{command}` failed. Its output:\n\n```text\n{}\n```", tail(output));
+    if let Some(log) = log {
+        let part = if output.trim_end().len() > OUTPUT_TAIL { "Only the end is shown above; the" } else { "The" };
+        text.push_str(&format!("\n\n{part} full output is in `{}`. Search it (grep, or read parts of it) rather than reading it whole.", log.display()));
+    }
+    text
 }
 
 /// Called when a session's turn ends. Checks the work, starts the next phase
@@ -328,16 +374,18 @@ fn turn_ended(app: &AppHandle, vault: &Path, id: &str) -> Result<()> {
         log(app, vault, id, json!({"type": "marq_verify", "stage": "command", "command": command, "status": "running", "at": vault::now()}))?;
         let cwd = vault::expand_home(&meta.cwd);
         let others: Vec<PathBuf> = meta.dirs.iter().map(|d| PathBuf::from(&d.path)).collect();
-        let (passed, output) = run_check(command, &cwd, &others, Duration::from_secs(v.timeout_secs), meta.sandbox.is_some());
+        let (passed, full) = run_check_full(command, &cwd, &others, Duration::from_secs(v.timeout_secs), meta.sandbox.is_some());
+        let saved = if passed { None } else { save_check_log(vault, id, attempt, &full) };
         log(
             app,
             vault,
             id,
-            json!({"type": "marq_verify", "stage": "command", "command": command, "passed": passed, "output": output,
+            json!({"type": "marq_verify", "stage": "command", "command": command, "passed": passed, "output": tail(&full),
+                   "log": saved.as_ref().map(|p| p.to_string_lossy().into_owned()),
                    "attempt": attempt, "of": v.retries + 1, "at": vault::now()}),
         )?;
         if !passed {
-            let feedback = format!("The check `{command}` failed. Its output:\n\n```text\n{output}\n```");
+            let feedback = check_feedback(command, &full, saved.as_deref());
             return retry(app, vault, &meta, &v, attempt, &feedback);
         }
     }
@@ -1415,6 +1463,31 @@ phases: [research, plan, implement]\n---\n## Request\n\nAdd hover types.\n\n```m
             assert!(!ok && !outside.exists(), "writes outside the directory are not");
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_check_output_is_saved_whole() {
+        let vault = std::env::temp_dir().join(format!("marq-checklog-{}", vault::new_id()));
+        let long: String = (0..2000).map(|i| format!("line {i}\n")).collect();
+        assert!(long.len() > OUTPUT_TAIL);
+        let path = save_check_log(&vault, "0192f0c5-abcd", 2, &long).unwrap();
+        assert_eq!(path, vault.join(".marq/checks/0192f0c5-abcd-2.log"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), long);
+
+        let feedback = check_feedback("pnpm test", &long, Some(&path));
+        assert!(feedback.contains("line 1999") && !feedback.contains("line 0\n"), "only the tail goes to the agent");
+        assert!(feedback.contains("Only the end is shown") && feedback.contains(&path.display().to_string()));
+        let short = check_feedback("pnpm test", "broken", Some(&path));
+        assert!(short.contains("broken") && short.contains("The full output is in"));
+        assert!(!check_feedback("pnpm test", "broken", None).contains("full output"));
+
+        let dir = vault.join(".marq/checks");
+        for i in 0..5 {
+            std::fs::write(dir.join(format!("old-{i}.log")), "x").unwrap();
+        }
+        prune_check_logs(&dir, 3);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(vault);
     }
 
     #[test]
