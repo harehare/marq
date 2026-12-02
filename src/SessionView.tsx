@@ -38,6 +38,8 @@ type Item =
   | { kind: "text"; text: string }
   | { kind: "tool"; name: string; toolKind: string; arg: string; result?: string }
   | { kind: "info"; text: string; error?: boolean }
+  /** The whole output of a failed check, saved under `.marq/checks/`. */
+  | { kind: "checklog"; path: string }
   | { kind: "next"; actions: NextAction[] }
   | { kind: "doc"; path: string; title: string; created: boolean }
   /** Markdown files the turn wrote or edited, shown when it ends. */
@@ -130,6 +132,7 @@ function toItems(events: SessionEvent[]): Item[] {
         const what = e.stage === "acceptance" ? "Acceptance check" : `Check \`${e.command}\``;
         items.push({ kind: "tool", name: e.stage === "acceptance" ? "acceptance" : "verify", toolKind: "execute", arg: e.command ?? "verdict", result: e.output });
         items.push({ kind: "info", text: `${what} ${e.passed ? "passed" : "failed"}${e.passed ? "" : of}`, error: !e.passed });
+        if (typeof e.log === "string" && e.log) items.push({ kind: "checklog", path: e.log });
       }
     } else if (e.type === "marq_phase") {
       items.push({ kind: "info", text: `Phase ${e.done} done. Next: ${e.next}${e.auto ? ", starting now" : " (Start on the request runs it)"}` });
@@ -405,6 +408,19 @@ const MessageList = memo(function MessageList({ vault, onNext, idle, events, onO
                 <span className="muted small mono">{it.created ? "Saved to" : "Updated"} {it.path}</span>
               </span>
             </a>
+          );
+        case "checklog":
+          return (
+            <div key={i} className="written-files">
+              <a className="doc-card" title="Open with the default app" onClick={() => api.openIn(it.path, "finder").catch((e) => onError(String(e)))}>
+                <FileText size={18} />
+                <span className="doc-card-body">
+                  <span className="doc-card-title">Full check output</span>
+                  <span className="muted small mono ellipsis">{it.path.startsWith(`${vault}/`) ? it.path.slice(vault.length + 1) : it.path}</span>
+                </span>
+                <ExternalLink size={13} className="muted" />
+              </a>
+            </div>
           );
         case "files":
           return (
