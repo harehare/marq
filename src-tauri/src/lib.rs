@@ -880,16 +880,7 @@ async fn set_session_review(app: AppHandle, vault: String, session_id: String, s
         let mut release_failures = vec![];
         if state == "done" {
             inbox::resolve_session(&app, &session_id);
-            // The agent process outlives its turns, so an idle session is stopped first: it would otherwise keep
-            // the worktree as its working directory. One in the middle of a turn is left alone.
-            let runner = app.state::<Runner>();
-            if !runner.is_busy(&session_id) {
-                if runner.is_alive(&session_id) {
-                    let _ = runner.stop(&app, &session_id);
-                }
-                remove_clean_worktrees(Path::new(&vault), &session_id);
-                release_failures = sidecar::release_resources(&app, Path::new(&vault), &session_id);
-            }
+            release_failures = retire_session(&app, Path::new(&vault), &session_id);
         }
         let _ = app.emit("sessions://changed", &session_id);
         if release_failures.is_empty() {
@@ -899,6 +890,23 @@ async fn set_session_review(app: AppHandle, vault: String, session_id: String, s
         }
     })
     .await
+}
+
+/// Lets go of what a finished session holds: its agent process, its clean worktrees (branches kept) and
+/// what its environment note's `resources:` made. Returns what could not be dropped.
+///
+/// The agent process outlives its turns, so an idle session is stopped first: it would otherwise keep
+/// the worktree as its working directory. One in the middle of a turn is left alone.
+pub(crate) fn retire_session(app: &AppHandle, vault: &Path, session_id: &str) -> Vec<String> {
+    let runner = app.state::<Runner>();
+    if runner.is_busy(session_id) {
+        return vec![];
+    }
+    if runner.is_alive(session_id) {
+        let _ = runner.stop(app, session_id);
+    }
+    remove_clean_worktrees(vault, session_id);
+    sidecar::release_resources(app, vault, session_id)
 }
 
 /// A finished session's worktrees are no use any more, so they go, branches kept. One with uncommitted or

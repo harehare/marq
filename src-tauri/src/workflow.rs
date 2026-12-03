@@ -787,6 +787,9 @@ fn settle(app: &AppHandle, vault: &Path, meta: &SessionMeta, outcome: &str, note
         if is_request && outcome != "failed" && meta.phase.is_some() && next_phase_of(app, vault, meta, &path)? {
             return Ok(());
         }
+        if is_request && outcome == "passed" {
+            crate::loops::on_passed(app, vault, meta);
+        }
     }
     let _ = app.emit("workflow://settled", json!({"session_id": meta.id, "outcome": outcome, "note": note}));
     Ok(())

@@ -25,6 +25,8 @@ doing: Doing             # queued cards move here (default: a list named Doing /
 max_active: 1            # requests waiting or running at once (default 1)
 max_per_day: 5           # requests started a day: the budget (default 5)
 stop_after_failures: 3   # failed checks in a row that stop the loop (default 3)
+on_pass: pr              # open a pull request for each card that passes (see below)
+done: Done               # passed cards move here (default: a list named Done / Complete / Completed)
 project: ~/git/marq
 verify: just check
 verify_retries: 2
@@ -57,6 +59,18 @@ Raise line coverage of `src-tauri` without slowing `just check` by more than 10%
 With this note, each tick Marq takes the cards in `ready`, saves each as a request with the worker settings above (`project`, `verify`, `verify_retries`, `verify_retry`, `review`, `sandbox`, `playbook`, `model`, `permission_mode`, `worktree`, and `acceptance`), moves the card to `doing` and queues the request in the [Inbox](inbox.md). A card with a note `review: on` or `review: off` overrides the loop's `review`. `auto_queue: false` keeps the loop's settings but queues nothing by itself.
 
 Nothing is stored apart from the notes. Each request the loop makes carries `loop: <this note>`, and the loop counts its active, today's and failed requests from them.
+
+### Landing passed cards
+
+With `on_pass: pr`, a card's work lands without you. Each request the loop queues starts in a worktree from the latest default branch (`base: latest`, unless the loop note sets `base:`) on a branch named after the card: `loop/` and the ASCII words of its title, such as `loop/add-tests-for-slug`, or the card's id when the title has none (`-2` is added if the name is taken). When the request settles as `verified: passed`, Marq:
+
+1. commits whatever the agent left uncommitted, with the request's title as the message and no trailers (no co-author line);
+2. pushes the branch and opens a pull request against the branch the work started from with `gh pr create`;
+3. records the pull request as `pr:` in the request and on the session, which leaves Needs review;
+4. moves the card to the `done` list with a `PR: <url>` note, or ticks it when the board has no such list;
+5. stops the session's agent and removes its worktree. The branch stays for the pull request.
+
+Marq never merges: the pull request is where you review the loop's work. A branch with no changes, a failed push or a `gh` error is reported in the Inbox, and the worktree is kept so you can open the pull request from the Changes panel. Without `on_pass`, passed cards wait in review as before.
 
 When `stop_after_failures` checks in a row fail, the loop sets `enabled: false` and `halted: "..."` in its note and tells you in the Inbox. Look at the failed cards, then set `enabled: true` again. The same applies when the loop cannot run at all (no `project:`, a board that does not exist): it reports the reason once in the Inbox.
 
@@ -105,7 +119,7 @@ A later run compares its numbers with the last row. A card whose change made a n
 
 ## Guardrails
 
-Start with a person approving every merge, and widen only where the record is good.
+Start with a person approving every merge, and widen only where the record is good. `on_pass: pr` keeps that: it opens the pull request, and merging stays yours.
 
 | Risk | What to do |
 | --- | --- |
