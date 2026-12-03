@@ -14,6 +14,7 @@ import { copyFrom } from "./markdown/CodeBox";
 import { stepsOf } from "./progress";
 import { splitNext, type NextAction } from "./nextActions";
 import { ChangesPanel } from "./review/ChangesPanel";
+import { PushPopover } from "./review/PushPopover";
 import { OriginNotePanel } from "./review/OriginNotePanel";
 import { SessionDocsPanel } from "./review/SessionDocsPanel";
 import { Resizer, usePaneSize } from "./Resizer";
@@ -649,15 +650,14 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
   const shownTree = otherTree ?? diffable;
   const [pathCopied, setPathCopied] = useState(false);
 
-  const [pushing, setPushing] = useState(false);
-  const push = async () => {
-    setPushing(true);
-    await attempt(async () => {
-      setNotice(`Pushed to ${await api.sessionPushCwd(vault, sessionId)}`);
-    }, (e) => {
-      setError(String(e));
-    }, () => setPushing(false));
-  };
+  const [pushOpen, setPushOpen] = useState(false);
+  useEffect(() => setPushOpen(false), [sessionId]);
+  const closePush = useCallback(() => setPushOpen(false), []);
+  const pushed = useCallback((done: string[], errors: string[]) => {
+    setPushOpen(false);
+    if (done.length) setNotice(`Pushed ${done.join(", ")}`);
+    if (errors.length) setError(`Push failed: ${errors.join("; ")}`);
+  }, []);
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   // Grows with the text; the dragged height is the minimum, and past the cap the box scrolls.
@@ -836,9 +836,13 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
         )}
         {/* Without a worktree the changes panel has no commit and push buttons, so pushing is offered here once a turn ends. */}
         {info && !worktree && !running && info.review !== "pr" && events.some((e) => e.type === "turn_end") && (
-          <button onClick={push} disabled={pushing} title={`git push the branch checked out in ${meta?.cwd ?? "the project"}`}>
-            {pushing ? <Loader2 size={14} className="spin" /> : <Upload size={14} />} Push
-          </button>
+          <div className="push-anchor">
+            <button className={pushOpen ? "on" : ""} onClick={() => setPushOpen(!pushOpen)}
+              title="See what would be pushed, and where, before pushing">
+              <Upload size={14} /> Push <ChevronDown size={12} />
+            </button>
+            {pushOpen && <PushPopover vault={vault} sessionId={sessionId} onDone={pushed} onClose={closePush} />}
+          </div>
         )}
         {running && <button className="danger" onClick={() => api.stopSession(sessionId)}><Square size={12} /> Stop</button>}
         <button className={`icon ${sideOpen ? "on" : ""}`} title="Toggle side panel" onClick={() => setSideOpen(!sideOpen)}>

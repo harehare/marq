@@ -821,14 +821,32 @@ async fn session_push(vault: String, session_id: String, repo: Option<String>) -
     blocking(move || git::push(&worktree_of(&vault, &session_id, repo.as_deref())?)).await
 }
 
-/// Pushes the current branch of a session that ran in its project, without a worktree.
+/// The repositories a session without a worktree can push: the project it ran in first, then the
+/// workspace's other directories used as they are.
+fn push_dirs(meta: &session::SessionMeta) -> Result<Vec<PathBuf>> {
+    let own = git::repo_root(&vault::expand_home(&meta.cwd))
+        .ok_or_else(|| error::Error::Other(format!("{} is not a git repository", meta.cwd)))?;
+    Ok(std::iter::once(own).chain(dir_checkouts(meta).into_iter().map(|c| PathBuf::from(c.repo))).collect())
+}
+
+/// What the Push button would send from each of those repositories, before anything is pushed.
 #[tauri::command]
-async fn session_push_cwd(vault: String, session_id: String) -> Result<String> {
+async fn session_push_plan(vault: String, session_id: String) -> Result<Vec<git::PushPlan>> {
+    blocking(move || push_dirs(&session::meta(Path::new(&vault), &session_id)?)?.iter().map(|d| git::push_plan(d)).collect()).await
+}
+
+/// Pushes the current branch of a session that ran in its project, without a worktree: of the
+/// project, or of `repo`, one of the workspace's other directories.
+#[tauri::command]
+async fn session_push_cwd(vault: String, session_id: String, repo: Option<String>) -> Result<String> {
     blocking(move || {
-        let meta = session::meta(Path::new(&vault), &session_id)?;
-        let repo = git::repo_root(&vault::expand_home(&meta.cwd))
-            .ok_or_else(|| error::Error::Other(format!("{} is not a git repository", meta.cwd)))?;
-        git::push_dir(&repo)
+        let dirs = push_dirs(&session::meta(Path::new(&vault), &session_id)?)?;
+        let dir = match repo {
+            Some(r) => dirs.into_iter().find(|d| d.to_string_lossy().trim_end_matches('/') == r.trim_end_matches('/'))
+                .ok_or_else(|| error::Error::Other(format!("{r} is not one of this session's repositories")))?,
+            None => dirs.into_iter().next().expect("the project comes first"),
+        };
+        git::push_dir(&dir)
     })
     .await
 }
@@ -1947,6 +1965,7 @@ pub fn run() {
             session_checkout,
             session_dir_checkouts,
             session_changes,
+            session_push_plan,
             session_file_diff,
             session_commit,
             session_create_pr,

@@ -517,6 +517,62 @@ pub fn push(wt: &Worktree) -> Result<String> {
     push_branch(&open(Path::new(&wt.path))?, &wt.branch)
 }
 
+/// What pushing the branch checked out in a directory would send, shown before the push.
+#[derive(Debug, Serialize)]
+pub struct PushPlan {
+    /// The repository root.
+    pub repo: String,
+    /// The branch checked out; None on a detached HEAD, which cannot be pushed.
+    pub branch: Option<String>,
+    /// Where it goes: `origin/<branch>`.
+    pub target: String,
+    /// Whether the branch has an upstream yet; without one the push creates `target`.
+    pub tracked: bool,
+    /// Commits that are not on the remote yet, newest first, as "<short id> <subject>". At most `PLAN_COMMITS`.
+    pub commits: Vec<String>,
+    /// How many commits that is in all.
+    pub ahead: u32,
+    /// Uncommitted changes, which a push leaves behind.
+    pub dirty: bool,
+}
+
+const PLAN_COMMITS: usize = 20;
+
+pub fn push_plan(dir: &Path) -> Result<PushPlan> {
+    let repo = open(dir)?;
+    let root = repo.workdir().unwrap_or_else(|| repo.path()).to_string_lossy().trim_end_matches('/').to_string();
+    let branch = head_name(&repo);
+    let mut opts = StatusOptions::new();
+    opts.include_untracked(true).include_ignored(false);
+    let dirty = !repo.statuses(Some(&mut opts))?.is_empty();
+    let Some(name) = branch.clone() else {
+        return Ok(PushPlan { repo: root, branch, target: String::new(), tracked: false, commits: vec![], ahead: 0, dirty });
+    };
+    let head = repo.head()?.peel_to_commit()?.id();
+    let upstream = repo.find_branch(&name, BranchType::Local).ok().and_then(|b| b.upstream().ok());
+    let tracked = upstream.is_some();
+    // With an upstream, what it lacks; without one, what no branch on origin has yet.
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)?;
+    walk.push(head)?;
+    match upstream.as_ref().and_then(|u| u.get().target()) {
+        Some(up) => walk.hide(up)?,
+        None => {
+            let _ = walk.hide_glob("refs/remotes/origin/*");
+        }
+    }
+    let mut commits = vec![];
+    let mut ahead = 0u32;
+    for id in walk {
+        let id = id?;
+        if commits.len() < PLAN_COMMITS {
+            commits.push(describe(&repo, id)?);
+        }
+        ahead += 1;
+    }
+    Ok(PushPlan { repo: root, branch, target: format!("origin/{name}"), tracked, commits, ahead, dirty })
+}
+
 /// Pushes the branch checked out in `dir` (a session without a worktree). Returns the upstream.
 pub fn push_dir(dir: &Path) -> Result<String> {
     let repo = open(dir)?;

@@ -2590,3 +2590,29 @@ main.side-tabs > .pane { min-width: 0; }
 .tree-dir.open > .tree-dir-head .chev { transform: rotate(90deg); }
 .tree-dir-head .fpath { flex: 1; min-width: 0; }
 .tree-dir-icon { flex: none; color: var(--muted); }
+
+/* Push for a session without a worktree: what goes where, per repository, before it goes. */
+.push-anchor { position: relative; display: inline-flex; }
+.push-popover {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 420px; max-width: 80vw;
+  display: flex; flex-direction: column; background: var(--bg-raised); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow); font-size: 12.5px; text-align: left;
+}
+.push-popover-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-weight: 600; color: var(--fg-strong); border-bottom: 1px solid var(--border); }
+.push-plans { max-height: 50vh; overflow-y: auto; overflow-x: hidden; }
+.push-plan { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.push-plan:last-child { border-bottom: none; }
+.push-plan.idle { cursor: default; }
+.push-plan.idle .push-plan-repo b { color: var(--muted); }
+.push-plan input { margin-top: 2px; flex: none; }
+.push-plan-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.push-plan-repo { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-strong); }
+.push-plan-repo svg { flex: none; color: var(--muted); }
+.push-plan-target { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--fg); overflow-wrap: anywhere; }
+.push-new { padding: 0 6px; border-radius: 8px; font-family: var(--font); font-size: 10.5px; background: var(--accent-soft); color: var(--accent); }
+.push-commits { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.push-commits li { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--fg); }
+.push-commits li svg { flex: none; color: var(--muted); }
+.push-commits .mono { flex: none; color: var(--muted); font-size: 11.5px; }
+.push-dirty { display: flex; align-items: center; gap: 5px; color: var(--accent); }
+.push-popover-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); }

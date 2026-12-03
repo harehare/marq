@@ -126,6 +126,21 @@ export type SessionInfo = {
 };
 export type Worktree = { repo: string; path: string; branch: string; base: string; base_branch: string };
 type FileChange = { path: string; status: string; additions: number; deletions: number };
+/** What pushing one repository's current branch would send. */
+export type PushPlan = {
+  repo: string;
+  /** Null on a detached HEAD, which cannot be pushed. */
+  branch: string | null;
+  /** `origin/<branch>`. */
+  target: string;
+  /** False when the push creates the remote branch. */
+  tracked: boolean;
+  /** Commits not on the remote yet, newest first (at most 20). */
+  commits: string[];
+  ahead: number;
+  /** Uncommitted changes, which the push leaves behind. */
+  dirty: boolean;
+};
 export type Changes = { files: FileChange[]; additions: number; deletions: number; commits: string[]; dirty: boolean; upstream: string | null; ahead: number; branch: string | null };
 /** How a kind of task is done: a note in playbooks/ (or one that comes with Marq) whose sections are the phases. */
 export type Playbook = {
@@ -232,8 +247,10 @@ export const api = {
   setSessionReview: (vault: string, sessionId: string, state: "done" | "open") =>
     invoke<void>("set_session_review", { vault, sessionId, state }),
   sessionPush: (vault: string, sessionId: string, repo?: string) => invoke<string>("session_push", { vault, sessionId, repo }),
-  /** For a session without a worktree: pushes its project's current branch. */
-  sessionPushCwd: (vault: string, sessionId: string) => invoke<string>("session_push_cwd", { vault, sessionId }),
+  /** For a session without a worktree: what Push would send from its project and the workspace's other repositories. */
+  sessionPushPlan: (vault: string, sessionId: string) => invoke<PushPlan[]>("session_push_plan", { vault, sessionId }),
+  /** For a session without a worktree: pushes the current branch of its project, or of `repo` (a `PushPlan.repo`). */
+  sessionPushCwd: (vault: string, sessionId: string, repo?: string) => invoke<string>("session_push_cwd", { vault, sessionId, repo }),
   /** The first line of `message` is the PR title, the rest its body. */
   sessionCreatePr: (vault: string, sessionId: string, message: string, repo?: string) =>
     invoke<string>("session_create_pr", { vault, sessionId, message, repo }),
