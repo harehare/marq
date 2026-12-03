@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   Inbox, BookA, ClipboardList, ListOrdered, Lightbulb, ScrollText, FilePlus2, Braces, ChevronRight, FileText, Folder, MessageSquare, X,
   ArrowLeftRight, Sparkles, Plus, ChevronsDownUp, ChevronsUpDown, GitBranch, Trash2, FolderOpen, CornerUpLeft, Square, ExternalLink, Pencil, FolderInput, FolderPlus, CircleCheck, CheckCheck, CircleDashed, CircleSlash, RotateCw, GitPullRequest, GitCompare,
-  Palette, Settings as SettingsIcon, Check, Monitor, Sun, Moon, SquareTerminal, Columns3, Search, Timer, Repeat, Play, Pause, Pin, PinOff,
+  Palette, Settings as SettingsIcon, Check, Monitor, Sun, Moon, SquareTerminal, Columns3, Search, CalendarClock, Repeat, Play, Pause, Pin, PinOff,
   ArrowDownAZ, ArrowUpZA, ArrowDownUp, Clock, PanelLeftClose, PanelLeftOpen, PanelRightClose, Columns2, Rows2, StickyNote, NotebookPen, FolderGit2, History, Activity, PanelLeft, Server, ListFilter, Layers,
 } from "lucide-react";
 import { ask, message } from "@tauri-apps/plugin-dialog";
@@ -341,7 +341,7 @@ function fileIcon(f: FileEntry) {
   if (f.kind === "playbook") return <ListOrdered size={13} />;
   if (f.kind === "workspace") return <FolderGit2 size={13} />;
   if (f.kind === "environment") return <Server size={13} />;
-  if (f.kind === "schedule") return <Timer size={13} />;
+  if (f.kind === "schedule") return <CalendarClock size={13} />;
   if (f.kind === "board") return <Columns3 size={13} />;
   if (f.kind === "query") return <Braces size={13} />;
   return null;
@@ -1849,7 +1849,7 @@ export default function App() {
             ["recent", "Recent", History, 0],
             ["boards", "Boards", Columns3, 0],
             ["workspaces", "Workspaces", FolderGit2, 0],
-            ["schedules", "Schedules", Timer, 0],
+            ["schedules", "Schedules", CalendarClock, 0],
             ["loops", "Loops", Repeat, 0],
             ["notes", "Notes", FileText, 0],
           ] as [string, string, LucideIcon, number][]).map(([id, label, Icon, n]) => (
@@ -2051,13 +2051,13 @@ export default function App() {
               )}
             </Collapsible>
           )}
-          <Collapsible title="Schedules" panel="schedules" icon={<Timer size={11} />} count={schedules.length} defaultOpen={false}
+          <Collapsible title="Schedules" panel="schedules" icon={<CalendarClock size={11} />} count={schedules.length} defaultOpen={false}
             action={<button className="section-action" title="New schedule" onClick={() => setNewSchedule(true)}><Plus size={13} /></button>}>
             {schedules.map((s) => (
               <a key={s.path} className={`inbox-row schedule-row ${s.enabled ? "" : "off"} ${current?.kind === "note" && current.path === s.path ? "on" : ""}`}
                 onClick={() => (s.last_session && sessions.some((x) => x.id === s.last_session) ? openSession(s.last_session, s.title ?? s.rel) : openNote(s.path))}
                 title={`${s.rel}${s.last_session ? "\nClick to open the last run" : ""}${s.last_run ? `\nLast run ${s.last_run.slice(0, 16).replace("T", " ")}` : ""}`}>
-                {s.running ? <span className="dot running" /> : <Timer size={13} />}
+                {s.running ? <span className="dot running" /> : <CalendarClock size={13} />}
                 <span className="ellipsis">{s.title ?? s.rel}</span>
                 <span className="spacer" />
                 <span className="muted small schedule-when">{scheduleLabel(s)}</span>

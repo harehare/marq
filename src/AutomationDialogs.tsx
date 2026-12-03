@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderGit2, Timer, X } from "lucide-react";
+import { FolderGit2, CalendarClock, X } from "lucide-react";
 import { api, FileEntry } from "./api";
 import { composing } from "./keys";
 
@@ -51,7 +51,7 @@ export function ScheduleDialog({ vault, queries, onCreated, onClose }: {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <div className="modal-head">
-          <h3><Timer size={16} /> New schedule</h3>
+          <h3><CalendarClock size={16} /> New schedule</h3>
           <button className="icon" onClick={onClose}><X size={15} /></button>
         </div>
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name, e.g. Morning triage" />

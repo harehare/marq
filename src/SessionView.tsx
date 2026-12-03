@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUp, ArrowRight, Copy, ChevronDown, ListChecks, Circle, Square, FileText, FilePen, Terminal, Search, Globe, Wrench, ChevronRight, Bot, Loader2,
   Folder, FolderGit2, AlertCircle, GitBranch, PanelRight, ShieldQuestion, Check, X, FileOutput, RotateCw, CircleCheck, GitPullRequest, Upload,
-  Forward, MessageSquareReply, MessagesSquare, ExternalLink, MessageCircleQuestion, Timer,
+  Forward, MessageSquareReply, MessagesSquare, ExternalLink, MessageCircleQuestion, CalendarClock,
 } from "lucide-react";
 import { api, Approval, SessionEvent, RelatedSession, SessionInfo, Worktree } from "./api";
 import { VerifyBadge } from "./VerifyBadge";
@@ -807,7 +807,7 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
             {info && !info.verifies && <VerifyBadge state={info.verification} />}
             {schedule && (
               <button className="pill" title={`Started by ${schedule}`} onClick={() => onOpenOrigin(`${vault}/${schedule}`, 0)}>
-                <Timer size={11} /> {schedule.replace(/^schedules\//, "").replace(/\.md$/, "")}
+                <CalendarClock size={11} /> {schedule.replace(/^schedules\//, "").replace(/\.md$/, "")}
               </button>
             )}
             {info?.review_report && (
