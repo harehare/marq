@@ -320,23 +320,24 @@ type ListProps = {
   onError: (message: string) => void;
 };
 
-/** Three or more tool calls in a row fold into one line, so the replies stay in view. It stays open while a call is still running. */
+/** Three or more tool calls in a row fold into one line, so the replies stay in view. While a call
+ * is running the line names it instead of opening, so the conversation does not grow and shrink
+ * with every call. */
 function ToolGroup({ tools }: { tools: ToolItem[] }) {
   const [open, setOpen] = useState(false);
-  const running = tools.some((t) => t.result === undefined);
+  const current = tools.find((t) => t.result === undefined);
   const counts = new Map<string, number>();
   for (const t of tools) counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
   const summary = [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(", ");
-  const shown = open || running;
   return (
-    <div className={`tool-group ${shown ? "open" : ""}`}>
-      <button className="tool-group-head" onClick={() => setOpen(!open)} disabled={running}>
+    <div className={`tool-group ${open ? "open" : ""}`}>
+      <button className="tool-group-head" onClick={() => setOpen(!open)}>
         <ChevronRight size={12} className="chev" />
         <span className="tool-group-count">{tools.length} tool calls</span>
-        <span className="tool-arg">{summary}</span>
-        {running && <Loader2 size={12} className="spin" />}
+        <span className="tool-arg">{current && !open ? `${current.name} ${current.arg}` : summary}</span>
+        {current && <Loader2 size={12} className="spin" />}
       </button>
-      {shown && <div className="tool-group-body">{tools.map((t, i) => <ToolRow key={i} item={t} />)}</div>}
+      {open && <div className="tool-group-body">{tools.map((t, i) => <ToolRow key={i} item={t} />)}</div>}
     </div>
   );
 }
@@ -578,8 +579,10 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
     };
   }, [sessionId]);
 
-  // Opens at the latest message and follows new ones.
-  const stick = useStickToBottom<HTMLDivElement>([events.length, approvals.length]);
+  // Opens at the latest message.
+  // Follows new ones only while at the end; sending a prompt brings the view back to the end.
+  const sent = events.filter((e) => e.type === "marq_user").length;
+  const stick = useStickToBottom<HTMLDivElement>([events.length, approvals.length], [sent]);
   const messagesEl = useCallback((el: HTMLDivElement | null) => {
     messagesRef.current = el;
     stick(el);
