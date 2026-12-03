@@ -41,6 +41,7 @@ import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { PALETTES, useTheme } from "./theme";
 import { Settings, getSettings, organizeKeys, setSettings, useSettings } from "./settings";
 import { notify, summary } from "./notify";
+import { applyZoom, loadZoom, stepZoom } from "./zoom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./App.css";
 
@@ -682,6 +683,8 @@ export default function App() {
   const [deleting, setDeleting] = useState<SessionInfo | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [theme, setTheme, themeFromConfig] = useTheme();
+  const [zoom, setZoom] = useState(loadZoom);
+  useEffect(() => applyZoom(zoom), [zoom]);
   // Pinned tabs get a row of their own above the others, or lead the one row.
   const settingsNow = useSettings();
   const tabSettings = settingsNow.tabs;
@@ -1627,6 +1630,9 @@ export default function App() {
       },
     },
     "tree.leave": { label: "Tree: leave", run: focusContent },
+    "view.zoomIn": { label: "Zoom in (the whole window, terminal included)", run: () => setZoom((z) => stepZoom(z, 1)) },
+    "view.zoomOut": { label: "Zoom out", run: () => setZoom((z) => stepZoom(z, -1)) },
+    "view.zoomReset": { label: "Actual size (reset zoom)", run: () => setZoom(1) },
     "theme.next": {
       label: "Next theme",
       run: () => setTheme({ ...theme, palette: PALETTES[(PALETTES.findIndex((p) => p.key === theme.palette) + 1) % PALETTES.length].key }),
@@ -2396,6 +2402,7 @@ export default function App() {
       )}
     </div>
     <StatusBar mode={mode} keymap={keymap} treeFocus={treeFocus} termFocus={termFocus}
+      zoom={zoom} onResetZoom={() => setZoom(1)}
       running={activeSessions.filter((s) => s.status === "running").length}
       waiting={activeSessions.filter((s) => s.status === "waiting").length} onActive={nextActive} />
     </div>

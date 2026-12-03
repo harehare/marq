@@ -14,8 +14,10 @@ const TREE_HINTS: [string, string][] = [["J/K", "Move"], ["L/↵", "Open"], ["H"
 const TERMINAL_HINTS: [string, string][] = [["tab.prev", "Prev"], ["tab.next", "Next"], ["terminal.new", "New"], ["terminal.splitRight", "Split"], ["terminal.splitDown", "Split ↓"], ["tab.close", "Close"], ["tree.focus", "Tree"], ["palette", "Commands"]];
 
 /** zellij-style bar: the current mode and the keys that do something in it. */
-export function StatusBar({ mode, keymap, treeFocus, termFocus, running, waiting, onActive }: {
+export function StatusBar({ mode, keymap, treeFocus, termFocus, zoom, onResetZoom, running, waiting, onActive }: {
   mode: Mode; keymap: Keymap; treeFocus: boolean; termFocus: boolean;
+  /** The window's zoom; shown while it is not 100%, and clicking it resets it. */
+  zoom: number; onResetZoom: () => void;
   /** Sessions in a turn, and sessions waiting for an approval. */
   running: number; waiting: number;
   /** Opens the next of those sessions. */
@@ -37,6 +39,11 @@ export function StatusBar({ mode, keymap, treeFocus, termFocus, running, waiting
       {(treeFocus && mode === "normal" ? TREE_HINTS : hints).map(([k, label]) => (
         <span key={label} className="status-hint"><kbd>{k}</kbd> {label}</span>
       ))}
+      {zoom !== 1 && (
+        <button className="status-zoom" onClick={onResetZoom} title="Zoom: click to go back to 100%">
+          {Math.round(zoom * 100)}%
+        </button>
+      )}
       {running + waiting > 0 && (
         <button className={`status-active ${waiting ? "waiting" : ""}`} onClick={onActive} title="Open the next running or waiting session">
           {running > 0 && <span><span className="dot running" /> {running} running</span>}

@@ -1803,6 +1803,7 @@ fn add_command_menus(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
             ],
             true,
         )?;
+        append(&view, &[("view.zoomIn", "Zoom In"), ("view.zoomOut", "Zoom Out"), ("view.zoomReset", "Actual Size")], true)?;
     }
     let split = Submenu::with_items(
         app,

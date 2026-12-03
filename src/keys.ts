@@ -48,6 +48,10 @@ const DEFAULT_KEYS: Keymap = {
     "tree.focus": ["Cmd+Shift+E"],
     "sidebar.toggle": ["Cmd+B"],
     "theme.next": [],
+    // ⌘; and ⌘⇧; are the zoom-in keys on a JIS keyboard, where + is ⇧;.
+    "view.zoomIn": ["Cmd+=", "Cmd+Shift+=", "Cmd+;", "Cmd+Shift+;"],
+    "view.zoomOut": ["Cmd+-"],
+    "view.zoomReset": ["Cmd+0"],
     "vault.switch": [],
     "settings.open": ["Cmd+,"],
   },
