@@ -967,8 +967,8 @@
 html, body, #root { margin: 0; height: 100%; }
 
 /* Scrollbars in Marq's colours instead of the platform's: a slim rounded thumb on a clear track, darker on hover.
-   The transparent border insets the thumb so it reads on any background. No `scrollbar-width` here or on any
-   element that should keep this look: where it is set, WebKit and Chromium ignore these rules. */
+   The transparent border insets the thumb so it reads on any background. Engines without the standard
+   `scrollbar-color` use these; the others use the block below. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb {
@@ -976,6 +976,12 @@ html, body, #root { margin: 0; height: 100%; }
 }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
 ::-webkit-scrollbar-thumb:active { background-color: var(--fg); }
+/* WebKit from Safari 26 on draws the platform's bars and ignores the rules above; the standard properties colour them
+   there (and in Chromium and Firefox): a thin thumb on a clear track, darker while the pointer is over the area. */
+@supports (scrollbar-color: auto) {
+  * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  *:hover { scrollbar-color: var(--muted) transparent; }
+}
 body {
   font-family: var(--font);
   font-size: var(--font-size, 13px);
@@ -1843,12 +1849,14 @@ a.crumb.link:hover { color: var(--accent); text-decoration: underline; }
 .session-meta .meta-copy:hover .ellipsis { color: var(--fg); text-decoration: underline dotted; }
 .messages { flex: 1; overflow: auto; }
 .messages-inner { max-width: var(--content-width); margin: 0 auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 10px; }
-.msg { line-height: 1.7; font-size: 14px; }
+/* Long URLs, paths and pasted one-liners break inside the column instead of running past it. */
+.msg { line-height: 1.7; font-size: 14px; min-width: 0; max-width: 100%; overflow-wrap: break-word; }
 .msg.user {
   align-self: flex-end; max-width: 85%; padding: 8px 14px; border-radius: 14px 14px 4px 14px;
-  background: var(--accent-soft); color: var(--fg-strong);
+  background: var(--accent-soft); color: var(--fg-strong); overflow-wrap: anywhere;
 }
-.msg.user .md pre { white-space: pre-wrap; }
+.msg.user .md pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .md :not(pre) > code { overflow-wrap: anywhere; }
 .msg.assistant { padding: 2px 2px; position: relative; }
 .msg-copy { position: absolute; top: 2px; right: 0; opacity: 0; background: var(--bg-raised); border: 1px solid var(--border); }
 .msg.assistant:hover .msg-copy, .msg-copy.copied { opacity: 1; }
@@ -1889,7 +1897,7 @@ a.crumb.link:hover { color: var(--accent); text-decoration: underline; }
   border: 1px solid var(--border-strong); border-radius: 0; background: var(--bg-raised); box-shadow: var(--shadow);
 }
 .composer-box:focus-within { border-color: var(--accent); }
-.composer-box textarea { flex: 1; border: none; padding: 4px 0; resize: none; background: transparent; box-shadow: none !important; font-size: 14px; line-height: 1.5; }
+.composer-box textarea { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; border: none; padding: 4px 0; resize: none; background: transparent; box-shadow: none !important; font-size: 14px; line-height: 1.5; }
 .send { width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 0; background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-fg); }
 .send:hover:not(:disabled) { background: var(--accent-fill) !important; filter: brightness(1.06); }
 

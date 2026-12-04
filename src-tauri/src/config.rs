@@ -22,6 +22,7 @@ const TEMPLATE: &str = r#"# Marq settings. Changes apply when the window regains
 [editor]
 # default_mode = "preview"        # preview | edit | split; new notes always open in edit
 # autosave = true                 # save notes shortly after typing stops, and when they close
+# wrap = true                     # wrap long lines in the note editor; false scrolls them sideways
 # vim = false                     # Vim keys in the note editor; :w saves
 
 [chat]

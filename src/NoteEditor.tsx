@@ -18,7 +18,7 @@ import { CommentDialog } from "./CommentDialog";
 import { addComment, ALL_COMMENTS_REQUEST, commentRequest, findComments, hasMention, markSent, removeComment, subjectOf } from "./comments";
 import { SelectionPopover } from "./SelectionPopover";
 import type { Excerpt } from "./SendToSessionDialog";
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { vim, Vim } from "@replit/codemirror-vim";
 import { NoteLinksPanel } from "./NoteLinks";
 import { WorkspacePanel } from "./WorkspacePanel";
@@ -33,10 +33,16 @@ const wikiCompletions = EditorState.languageData.of(() => [{ autocomplete: wikiC
 const mqSupport = new LanguageSupport(mq);
 const mqDescription = LanguageDescription.of({ name: "mq", alias: ["mq"], extensions: ["mq"], support: mqSupport });
 const MARKDOWN = markdown({ codeLanguages: [mqDescription, ...languages] });
-const EXTENSIONS = [MARKDOWN, editorHighlight, EditorView.lineWrapping, wikiCompletions];
-const PLAIN_EXTENSIONS = [editorHighlight, EditorView.lineWrapping];
+const EXTENSIONS = [MARKDOWN, editorHighlight, wikiCompletions];
+const PLAIN_EXTENSIONS = [editorHighlight];
 // `[editor] vim`: Vim keys with a mode line. `marq-vim` lets the app leave ⌃-keys to Vim while it is focused.
-const VIM_EXTENSIONS = [vim({ status: true }), EditorView.editorAttributes.of({ class: "marq-vim" }), ...EXTENSIONS];
+const VIM = [vim({ status: true }), EditorView.editorAttributes.of({ class: "marq-vim" })];
+// `[editor] wrap` (on by default): long lines wrap to the editor's width; off, they scroll sideways.
+const WRAP = [EditorView.lineWrapping];
+const NO_WRAP: Extension[] = [];
+const withWrap = (base: Extension[], wrap: boolean): Extension[] => [...base, ...(wrap ? WRAP : NO_WRAP)];
+const EXT = { wrap: withWrap(EXTENSIONS, true), nowrap: withWrap(EXTENSIONS, false) };
+const VIM_EXT = { wrap: [...VIM, ...EXT.wrap], nowrap: [...VIM, ...EXT.nowrap] };
 /** Dispatched by `:w`; `detail` is the CodeMirror view that ran it. */
 const VIM_WRITE = "marq:vim-write";
 Vim.defineEx("write", "w", (cm: { cm6?: EditorView }) => window.dispatchEvent(new CustomEvent(VIM_WRITE, { detail: cm.cm6 })));
@@ -112,11 +118,12 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
       alive = false;
     };
   }, [plain, path]);
-  const vimPlain = useSettings().editor?.vim === true;
+  const vimOn = useSettings().editor?.vim === true;
+  const wrap = useSettings().editor?.wrap !== false;
   const plainExtensions = useMemo(() => {
-    const base = lang?.path === path ? [lang.ext, ...PLAIN_EXTENSIONS] : PLAIN_EXTENSIONS;
-    return vimPlain ? [...VIM_EXTENSIONS.slice(0, 2), ...base] : base;
-  }, [lang, path, vimPlain]);
+    const base = withWrap(lang?.path === path ? [lang.ext, ...PLAIN_EXTENSIONS] : PLAIN_EXTENSIONS, wrap);
+    return vimOn ? [...VIM, ...base] : base;
+  }, [lang, path, vimOn, wrap]);
   const readText = useCallback(() => (external ? api.readFile(path) : api.readNote(vault, path)), [external, vault, path]);
   const writeText = useCallback(
     (content: string) => (external ? api.writeFile(path, content) : api.writeNote(vault, path, content)),
@@ -286,7 +293,6 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
     return () => clearTimeout(t);
   }, [pendingJump, mode, text === null, goToLine]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const vimOn = useSettings().editor?.vim === true;
   const save = useCallback(async () => {
     const content = textRef.current;
     if (content === null) return;
@@ -682,7 +688,7 @@ export function NoteEditor({ vault, path, active = true, jump, fresh, onOpenSess
               className="editor"
               theme={editorTheme}
               basicSetup={BASIC_SETUP}
-              extensions={plain ? plainExtensions : vimOn ? VIM_EXTENSIONS : EXTENSIONS}
+              extensions={plain ? plainExtensions : (vimOn ? VIM_EXT : EXT)[wrap ? "wrap" : "nowrap"]}
               onUpdate={onEditorUpdate}
               onChange={onEditorChange}
               onKeyDown={(e) => {

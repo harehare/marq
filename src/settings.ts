@@ -8,7 +8,7 @@ export type Settings = {
     /** `rail`: only icons show; one opens its list over the content. */
     sidebar?: "full" | "rail";
   };
-  editor?: { default_mode?: "preview" | "edit" | "split"; autosave?: boolean; vim?: boolean };
+  editor?: { default_mode?: "preview" | "edit" | "split"; autosave?: boolean; vim?: boolean; wrap?: boolean };
   notifications?: { enabled?: boolean };
   worktree?: { dir?: string; default?: boolean; base?: "head" | "latest" };
   inbox?: { parallel?: number };
