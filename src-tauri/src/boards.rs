@@ -121,9 +121,17 @@ pub fn parse(text: &str) -> Result<Board> {
 
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let mut b = Board::default();
+    // A list nested on its item's own line (`- 1) text`, `- - text`) is a second node on the same line;
+    // only the first is read, or each save would write the line once more.
+    let mut last_line = 0;
     for value in nodes {
         let mq_lang::RuntimeValue::Markdown(node, _) = value else { continue };
-        let Some(line) = node.position().and_then(|p| lines.get((p.start.line as usize).checked_sub(1)?).copied()) else { continue };
+        let Some(n) = node.position().map(|p| p.start.line as usize) else { continue };
+        if n == last_line {
+            continue;
+        }
+        last_line = n;
+        let Some(line) = lines.get(n.wrapping_sub(1)).copied() else { continue };
         let line = line.trim_end_matches(['\n', '\r']);
         match &*node {
             mq_markdown::Node::Heading(h) if h.depth == 2 => {
@@ -475,6 +483,14 @@ mod tests {
         assert_eq!(b.lists.len(), 1);
         assert!(b.head.contains("## no") && b.head.ends_with("```\n\n"));
         assert_eq!(b.lists[0].cards[0].notes, ["n"]);
+    }
+
+    #[test]
+    fn a_note_that_starts_like_a_list_is_read_once() {
+        let text = "## Todo\n\n- [ ] **T1** a\n  - 1) one 2) two\n  - - dash\n";
+        let b = parse(text).unwrap();
+        assert_eq!(b.lists[0].cards[0].notes, ["1) one 2) two", "- dash"]);
+        assert_eq!(parse(&render(&b)).unwrap().lists, b.lists);
     }
 
     #[test]
