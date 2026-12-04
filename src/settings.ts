@@ -14,7 +14,7 @@ export type Settings = {
   inbox?: { parallel?: number };
   chat?: { send?: SendKey };
   tabs?: { position?: "top" | "left"; side?: "fixed" | "hover"; pinned_layout?: "inline" | "row"; overflow?: "scroll" | "wrap" };
-  terminal?: { font?: string; font_size?: number; ligatures?: boolean; cursor?: "block" | "bar" | "underline" };
+  terminal?: { font?: string; font_size?: number; ligatures?: boolean; cursor?: "block" | "bar" | "underline"; keep_running?: boolean };
   /** `review`: an independent adversarial review after the checks pass (default off). */
   verify?: { review?: "on" | "off" };
   /** Frontmatter keys of the user's own to search, filter and group by. */

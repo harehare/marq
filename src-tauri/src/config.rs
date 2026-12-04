@@ -39,6 +39,7 @@ const TEMPLATE: &str = r#"# Marq settings. Changes apply when the window regains
 # args = ["-l"]                  # default: -l (none on Windows)
 # font_size = 13
 # cursor = "block"                # block | bar | underline
+# keep_running = true             # shells keep running after Marq quits, and are back when it opens (macOS, Linux)
 
 [notifications]
 # enabled = true                  # notify when a session finishes, stops with an error or needs an approval
@@ -228,6 +229,11 @@ pub fn terminal_shell() -> (Option<String>, Option<Vec<String>>) {
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
     (shell, args)
+}
+
+/// `[terminal] keep_running` (default true): terminals live in `marq --termd`, past the app.
+pub fn terminal_keep_running() -> bool {
+    read().ok().and_then(|c| c.pointer("/terminal/keep_running").and_then(|v| v.as_bool())).unwrap_or(true)
 }
 
 /// `[ollama] url`, for the sidecar's OLLAMA_HOST.

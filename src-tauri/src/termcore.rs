@@ -328,6 +328,13 @@ pub struct Spec {
     /// A name to show; agents give one.
     #[serde(default)]
     pub title: Option<String>,
+    /// Whether `command` runs in an interactive shell (with its startup files), as a terminal the user opened does.
+    #[serde(default = "yes")]
+    pub interactive: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A terminal as listed.
@@ -794,7 +801,7 @@ mod tests {
         let host = Host::new(Arc::new(move |e| seen.lock().unwrap().push(e)));
         let mut cmd = CommandBuilder::new("/bin/sh");
         cmd.args(["-c", r"printf 'hello\n\033]7501;state=blocked:kind=question:msg=T2s/\007'; read x; printf 'got %s\n' $x; exit 3"]);
-        let spec = Spec { id: "t".into(), cwd: "/".into(), cols: 40, rows: 5, command: None, title: Some("test".into()) };
+        let spec = Spec { id: "t".into(), cwd: "/".into(), cols: 40, rows: 5, command: None, title: Some("test".into()), interactive: true };
         host.open(spec, cmd).unwrap();
         let wait = |f: &dyn Fn(&[Event]) -> bool| {
             for _ in 0..200 {

@@ -27,6 +27,7 @@ font = "Fira Code"              # default: mono_font
 font_size = 13
 ligatures = true                # -> != |> … drawn as ligatures with fonts that have them. Default: false, which draws with the GPU and is much faster
 cursor = "block"                # block | bar | underline
+keep_running = true             # shells keep running after Marq quits and are back when it opens (macOS, Linux). Default: true
 
 [notifications]
 enabled = true                  # system notifications when a session finishes, stops or needs an approval (bursts are combined)
@@ -88,7 +89,11 @@ A status bar shows the current mode and its keys. Bound keys are taken before th
 
 With `[editor] vim = true` (or **Settings → Editor → Vim keys**) notes are edited with Vim keys and a mode line. `:w` and `:wq` save the note. While Vim has focus, **⌃T**, **⌃P** and **⌃G** go to Vim; the **⌘** shortcuts still work.
 
-Pinned terminal tabs come back when Marq restarts, as a new shell in the same directory with the same title. What ran in them and their scrollback are not restored.
+Terminals run in a background process of Marq's own (`marq --termd`), so their shells keep running after Marq quits. When Marq opens again, terminal tabs whose shells still run come back with their panes, screen and scrollback; a running shell that no tab shows opens in a tab of its own. Closing a tab or pane ends its shells, and the background process ends a little after its last terminal. Pinned terminal tabs whose shell has ended come back as a new shell in the same directory with the same title. With `[terminal] keep_running = false` (or on Windows) terminals run inside Marq and end with it, and only pinned tabs come back.
+
+Programs that report what they are doing with [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) (Claude Code does) show it on their tab and in **Active**: a ring while working, a pulsing dot while waiting for you (a permission, a question or a sign-in), red after an error, and a dot after finishing. Waiting, finished and failed programs notify when their tab is not in view; a key pressed in the pane clears a finished or failed mark. Working and waiting marks go when the program ends or the shell shows its prompt again (OSC 133).
+
+**Copy mode** (⇧⌘C, `terminal.capture`) opens the focused pane's screen and scrollback in a scratch memo, where you can search it, select and copy with the editor (or Vim keys), or ask about it.
 
 In a terminal tab only keys with ⌘ are taken; everything else, ⌃T, ⌃P and ⌃G included, goes to the shell, so zellij, tmux and readline keep their keys. The status bar shows **TERMINAL** and the ⌘ shortcuts that still work there (⌘T, ⌘W, ⇧⌘[ / ⇧⌘], ⌘1–9, ⇧⌘E, ⌘K). To use the modes from a terminal, click outside it, or bind the mode keys to something with ⌘:
 
@@ -129,7 +134,7 @@ A terminal tab can be split into panes like tmux, each with its own shell in the
 | ⇧⌘↵ | Zoom the focused pane, again to restore |
 | ⌘W | Close the focused pane; the last one closes the tab |
 
-Drag a divider to resize. A pane closes when its shell exits, unless it is the last one. Panes are not restored when Marq restarts (a pinned tab comes back as one shell). Bind them with `terminal.splitRight`, `terminal.splitDown`, `terminal.paneLeft`, `terminal.paneRight`, `terminal.paneUp`, `terminal.paneDown`, `terminal.paneNext`, `terminal.paneZoom` and `terminal.paneClose` in `[keys]`.
+Drag a divider to resize. A pane closes when its shell exits, unless it is the last one. Panes come back with their tab when Marq restarts. Bind them with `terminal.splitRight`, `terminal.splitDown`, `terminal.paneLeft`, `terminal.paneRight`, `terminal.paneUp`, `terminal.paneDown`, `terminal.paneNext`, `terminal.paneZoom` and `terminal.paneClose` in `[keys]`.
 
 ## Shell environment
 

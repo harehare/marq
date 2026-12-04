@@ -17,7 +17,7 @@ import { setVaultFiles } from "./wikilinks";
 import { NoteEditor } from "./NoteEditor";
 import { SessionView } from "./SessionView";
 import { QueryView } from "./QueryView";
-import { TerminalView, PANE_EVENT, CAPTURE_EVENT, type PaneAction, type PaneRequest, type TerminalCapture } from "./TerminalView";
+import { TerminalView, PANE_EVENT, CAPTURE_EVENT, ownsPty, panesKey, type PaneAction, type PaneRequest, type TerminalCapture } from "./TerminalView";
 import { BoardView } from "./BoardView";
 import { QuickOpen } from "./QuickOpen";
 import { SearchView } from "./SearchView";
@@ -102,20 +102,41 @@ const TERM_TAB_STATUS: Record<TermState, string | undefined> = { idle: undefined
  * The tabs open when the vault was last shown.
  * One-off state (a jump to a line, a just-created note) is dropped too.
  */
-function loadTabs(vault: string | null): { tabs: Tab[]; active: string | null; split: Split | null } {
+function loadTabs(vault: string | null): { tabs: Tab[]; active: string | null; split: Split | null; pending: Pending } {
+  const none = { tabs: [], active: null, split: null, pending: { tabs: [], active: null } };
   try {
     const v = vault && JSON.parse(localStorage.getItem(tabsKey(vault)) ?? "null");
-    if (!v || !Array.isArray(v.tabs)) return { tabs: [], active: null, split: null };
-    const tabs = (v.tabs as Tab[])
-      .filter((t) => t && typeof t.key === "string" && restored(t))
-      .map((t) => (t.kind === "note" ? { ...t, jump: undefined, fresh: undefined } : t.kind === "terminal" ? { ...t, command: undefined, attach: undefined } : t));
+    if (!v || !Array.isArray(v.tabs)) return none;
+    const all: Tab[] = (v.tabs as Tab[]).filter((t) => t && typeof t.key === "string")
+      .map((t): Tab => (t.kind === "note" ? { ...t, jump: undefined, fresh: undefined } : t.kind === "terminal" ? { ...t, command: undefined } : t));
+    const tabs = all.filter(restored);
+    // Unpinned terminal tabs come back only if their shells are still running, which is known a moment later.
+    const later = all.filter((t): t is TerminalTab => t.kind === "terminal" && !restored(t) && typeof t.cwd === "string");
     const active = tabs.some((t) => t.key === v.active) ? v.active : tabs[tabs.length - 1]?.key ?? null;
     const sp = v.split as Split | null;
     const split = sp && sp.other !== active && tabs.some((t) => t.key === sp.other) && (sp.dir === "row" || sp.dir === "column") ? sp : null;
-    return { tabs, active, split };
+    return { tabs, active, split, pending: { tabs: later, active: later.some((t) => t.key === v.active) ? v.active : null } };
   } catch {
-    return { tabs: [], active: null, split: null };
+    return none;
   }
+}
+
+type TerminalTab = Extract<Tab, { kind: "terminal" }>;
+/** Terminal tabs waiting to see whether their shells still run. */
+type Pending = { tabs: TerminalTab[]; active: string | null };
+
+/** Terminal tabs saved for any vault: their shells are theirs, not strays to open in this one. */
+function savedTerminalTabs(): TerminalTab[] {
+  const out: TerminalTab[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith("marq.tabs:")) continue;
+      const v = JSON.parse(localStorage.getItem(k) ?? "null");
+      for (const t of Array.isArray(v?.tabs) ? v.tabs : []) if (t?.kind === "terminal" && typeof t.id === "string") out.push(t);
+    }
+  } catch {}
+  return out;
 }
 
 type Tree = { dirs: Map<string, Tree>; files: FileEntry[] };
@@ -603,6 +624,7 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>(() => loadTabs(vault).tabs);
   const [active, setActive] = useState<string | null>(() => loadTabs(vault).active);
   const [split, setSplit] = useState<Split | null>(() => loadTabs(vault).split);
+  const pendingTerms = useRef<Pending>(loadTabs(vault).pending);
   // Restored note and board tabs are checked against the vault's files once they are listed.
   const pruneTabs = useRef<string | null>(vault);
   const [filesVault, setFilesVault] = useState<string | null>(null);
@@ -1051,6 +1073,7 @@ export default function App() {
     } catch {}
     if (dir === vault) return;
     const saved = loadTabs(dir);
+    pendingTerms.current = saved.pending;
     setVault(dir);
     setTabs(saved.tabs);
     setActive(saved.active);
@@ -1141,6 +1164,31 @@ export default function App() {
     window.addEventListener(CAPTURE_EVENT, on);
     return () => window.removeEventListener(CAPTURE_EVENT, on);
   });
+
+  // Terminal tabs whose shells still run come back (they outlive the app), and running shells no saved tab
+  // owns (left when the app quit mid-change) open in tabs of their own rather than running unseen.
+  useEffect(() => {
+    if (!vault) return;
+    let cancelled = false;
+    api.terminalList().then((list) => {
+      if (cancelled) return;
+      const pending = pendingTerms.current;
+      pendingTerms.current = { tabs: [], active: null };
+      const alive = list.filter((i) => !i.exited);
+      const back = pending.tabs.filter((t) => alive.some((i) => ownsPty(t, i.id)));
+      const owners = [...savedTerminalTabs(), ...pending.tabs, ...tabs.filter((t): t is TerminalTab => t.kind === "terminal")];
+      const strays: Tab[] = alive.filter((i) => !owners.some((t) => ownsPty(t, i.id))).map((i) => {
+        const id = crypto.randomUUID();
+        return { key: `terminal:${id}`, kind: "terminal", id, cwd: i.cwd, attach: i.id, title: i.title || i.cwd.split("/").pop() || "Terminal" };
+      });
+      if (!back.length && !strays.length) return;
+      setTabs((prev) => [...prev, ...[...back, ...strays].filter((t) => !prev.some((p) => p.key === t.key))]);
+      if (pending.active && back.some((t) => t.key === pending.active)) setActive(pending.active);
+    }, () => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [vault]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A terminal an agent started opens in a tab next to the others, without taking the focus.
   useEffect(() => {
@@ -1263,6 +1311,13 @@ export default function App() {
 
   const closeTab = (key: string) => {
     const closing = tabs.find((t) => t.key === key);
+    // Its shells end with the tab (they would otherwise keep running, unseen).
+    if (closing?.kind === "terminal") {
+      api.terminalList().then((list) => list.filter((i) => ownsPty(closing, i.id)).forEach((i) => api.terminalClose(i.id).catch(() => {})), () => {});
+      try {
+        localStorage.removeItem(panesKey(closing.id));
+      } catch {}
+    }
     if (closing && closing.kind !== "terminal" && closing.kind !== "search") {
       closedTabs.current = [...closedTabs.current.filter((t) => t.key !== key), closing].slice(-20);
     }

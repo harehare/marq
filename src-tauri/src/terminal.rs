@@ -1,18 +1,26 @@
 //! Terminals in tabs: a login shell on a PTY, streamed to xterm.js in the webview. The PTYs, their screens and
 //! what their programs report (OSC 7501) live in a `termcore::Host`; this is the app's side of it.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use portable_pty::CommandBuilder;
-use serde_json::json;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::termcore::{Event, Host, Info, Snapshot, Spec};
 use crate::{config, shell, vault};
 
+/// Where the terminals run: in `marq --termd`, so they outlive the app, or in the app itself.
+enum Backend {
+    #[cfg(unix)]
+    Daemon(Mutex<Arc<crate::termd::Client>>),
+    Local(Host),
+}
+
 #[derive(Default)]
-pub struct Terminals(OnceLock<Host>);
+pub struct Terminals(OnceLock<Backend>);
 
 /// The events a host sends, as the webview hears them: `terminal://data`, `exit`, `status`, `title`.
 fn emit(app: &AppHandle, ev: Event) {
@@ -25,59 +33,140 @@ fn emit(app: &AppHandle, ev: Event) {
     let _ = app.emit(name, ev);
 }
 
+fn sink(app: &AppHandle) -> crate::termcore::Sink {
+    let app = app.clone();
+    Arc::new(move |ev| emit(&app, ev))
+}
+
 impl Terminals {
-    pub fn host(&self, app: &AppHandle) -> &Host {
+    fn backend(&self, app: &AppHandle) -> &Backend {
         self.0.get_or_init(|| {
-            let app = app.clone();
-            Host::new(std::sync::Arc::new(move |ev| emit(&app, ev)))
+            #[cfg(unix)]
+            if config::terminal_keep_running() {
+                match crate::termd::Client::connect(sink(app)) {
+                    Ok(c) => return Backend::Daemon(Mutex::new(Arc::new(c))),
+                    Err(e) => eprintln!("marq: terminals stay in the app: {e}"),
+                }
+            }
+            Backend::Local(Host::new(sink(app)))
         })
+    }
+
+    /// termd's connection, made again (and termd started again) if it has gone away.
+    #[cfg(unix)]
+    fn client(&self, app: &AppHandle, slot: &Mutex<Arc<crate::termd::Client>>) -> Result<Arc<crate::termd::Client>> {
+        let mut c = slot.lock().unwrap();
+        if !c.alive() {
+            *c = Arc::new(crate::termd::Client::connect(sink(app))?);
+        }
+        Ok(c.clone())
+    }
+
+    /// Runs `local` on the app's own host, or sends `op` to termd and reads its answer as `T`.
+    fn run<T: DeserializeOwned>(&self, app: &AppHandle, op: Value, local: impl FnOnce(&Host) -> Result<T>) -> Result<T> {
+        match self.backend(app) {
+            #[cfg(unix)]
+            Backend::Daemon(slot) => {
+                let v = self.client(app, slot)?.call(op)?;
+                serde_json::from_value(v).map_err(|e| Error::Other(e.to_string()))
+            }
+            Backend::Local(h) => local(h),
+        }
+    }
+
+    /// Tells termd's client to report this terminal's end if termd goes away.
+    fn track(&self, app: &AppHandle, id: &str, on: bool) {
+        #[cfg(unix)]
+        if let Backend::Daemon(slot) = self.backend(app) {
+            let c = slot.lock().unwrap();
+            if on { c.track(id) } else { c.forget(id) }
+        }
+        let _ = (app, id, on);
     }
 
     /// A login shell, or `command` run by one.
     pub fn open(&self, app: &AppHandle, spec: Spec) -> Result<()> {
-        let cmd = build(&spec.cwd, spec.command.as_deref());
-        self.host(app).open(spec, cmd)
+        let id = spec.id.clone();
+        self.run(app, json!({"op": "open", "spec": spec}), |h| {
+            let cmd = build(&spec.cwd, spec.command.as_deref(), spec.interactive);
+            h.open(spec.clone(), cmd)
+        })?;
+        self.track(app, &id, true);
+        Ok(())
     }
 
     /// A terminal started for an agent (or anything but a tab): the webview is told to show it in a new tab.
     pub fn start(&self, app: &AppHandle, cwd: &str, command: Option<&str>, title: Option<&str>) -> Result<Info> {
-        let id = format!("agent-{}", &uuid_like()[..8]);
-        let spec = Spec { id: id.clone(), cwd: cwd.into(), cols: 120, rows: 32, command: command.map(Into::into), title: title.map(Into::into) };
+        let id = format!("agent-{}", &uuid_like()[..12]);
+        let spec = Spec { id: id.clone(), cwd: cwd.into(), cols: 120, rows: 32, command: command.map(Into::into), title: title.map(Into::into), interactive: false };
         self.open(app, spec)?;
-        let info = self.host(app).info(&id)?;
+        let info = self.info(app, &id)?;
         let _ = app.emit("terminal://started", json!(info));
         Ok(info)
     }
 
     pub fn write(&self, app: &AppHandle, id: &str, data: &str, user: bool) -> Result<()> {
-        self.host(app).write(id, data, user)
+        self.run(app, json!({"op": "write", "id": id, "data": data, "user": user}), |h| h.write(id, data, user))
     }
 
     pub fn resize(&self, app: &AppHandle, id: &str, cols: u16, rows: u16) -> Result<()> {
-        self.host(app).resize(id, cols, rows)
+        self.run(app, json!({"op": "resize", "id": id, "cols": cols, "rows": rows}), |h| h.resize(id, cols, rows))
     }
 
     pub fn close(&self, app: &AppHandle, id: &str) {
-        self.host(app).close(id)
+        self.track(app, id, false);
+        let _ = self.run(app, json!({"op": "close", "id": id}), |h| {
+            h.close(id);
+            Ok(())
+        });
     }
 
     pub fn ack(&self, app: &AppHandle, id: &str) {
-        self.host(app).ack(id)
+        let _ = self.run(app, json!({"op": "ack", "id": id}), |h| {
+            h.ack(id);
+            Ok(())
+        });
     }
 
     pub fn snapshot(&self, app: &AppHandle, id: &str) -> Result<Snapshot> {
-        self.host(app).snapshot(id)
+        let snap = self.run(app, json!({"op": "snapshot", "id": id}), |h| h.snapshot(id))?;
+        if !snap.info.exited {
+            self.track(app, id, true);
+        }
+        Ok(snap)
     }
 
     pub fn list(&self, app: &AppHandle) -> Vec<Info> {
-        self.host(app).list()
+        self.run(app, json!({"op": "list"}), |h| Ok(h.list())).unwrap_or_default()
+    }
+
+    pub fn info(&self, app: &AppHandle, id: &str) -> Result<Info> {
+        self.run(app, json!({"op": "info", "id": id}), |h| h.info(id))
+    }
+
+    pub fn capture(&self, app: &AppHandle, id: &str, lines: Option<usize>, ansi: bool) -> Result<String> {
+        self.run(app, json!({"op": "capture", "id": id, "lines": lines, "ansi": ansi}), |h| h.capture(id, lines, ansi))
+    }
+
+    /// The exit code once the process has ended (None inside when it is not known).
+    pub fn exit(&self, app: &AppHandle, id: &str) -> Result<Option<Option<u32>>> {
+        #[derive(serde::Deserialize)]
+        struct Exit {
+            exited: bool,
+            code: Option<u32>,
+        }
+        self.run(app, json!({"op": "exit", "id": id}), |h| {
+            let e = h.exit(id)?;
+            Ok(Exit { exited: e.is_some(), code: e.flatten() })
+        })
+        .map(|e| e.exited.then_some(e.code))
     }
 }
 
 fn uuid_like() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{:016x}", n ^ (std::process::id() as u128) << 40)
+    format!("{:016x}", n ^ ((std::process::id() as u128) << 40))
 }
 
 /// A captured terminal as Markdown: a heading and the text in a fence longer than any backtick run in it.
@@ -88,11 +177,13 @@ pub fn capture_note(title: &str, text: &str) -> String {
 }
 
 /// The shell (or `command` run by one) for a terminal in `cwd`, with the environment a terminal has.
-pub fn build(cwd: &str, command: Option<&str>) -> CommandBuilder {
+/// `interactive` false runs `command` without the shell's interactive startup (zsh's .zshrc and the like), which
+/// may start a multiplexer or ask questions: for commands agents run.
+pub fn build(cwd: &str, command: Option<&str>, interactive: bool) -> CommandBuilder {
     let (configured, args) = config::terminal_shell();
     let shell = configured.unwrap_or_else(shell::default_shell);
     let mut cmd = match command {
-        Some(c) => command_builder(&shell, c),
+        Some(c) => command_builder(&shell, c, interactive),
         None => {
             let mut cmd = CommandBuilder::new(&shell);
             // A login shell on Unix; PowerShell and cmd have no such thing.
@@ -112,7 +203,8 @@ pub fn build(cwd: &str, command: Option<&str>) -> CommandBuilder {
 
 /// `command` run by `shell`. Commands are written for sh, which nu, fish and the like don't parse, so those
 /// run it through an sh-style shell instead. PowerShell and cmd run it in their own syntax.
-fn command_builder(shell: &str, command: &str) -> CommandBuilder {
+fn command_builder(shell: &str, command: &str, interactive: bool) -> CommandBuilder {
+    let flags: &[&str] = if interactive { &["-l", "-i", "-c"] } else { &["-l", "-c"] };
     if let Some(args) = shell::command_args(shell, command) {
         let mut cmd = CommandBuilder::new(shell);
         cmd.args(args);
@@ -125,12 +217,14 @@ fn command_builder(shell: &str, command: &str) -> CommandBuilder {
     match sh {
         Some(sh) => {
             let mut cmd = CommandBuilder::new(sh);
-            cmd.args(["-l", "-i", "-c", command]);
+            cmd.args(flags);
+            cmd.arg(command);
             cmd
         }
         None if cfg!(unix) => {
             let mut cmd = CommandBuilder::new("/bin/sh");
-            cmd.args(["-l", "-i", "-c", command]);
+            cmd.args(flags);
+            cmd.arg(command);
             cmd
         }
         // Windows without an sh-style shell: the default shell, in its own syntax.

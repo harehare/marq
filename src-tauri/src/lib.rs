@@ -24,6 +24,8 @@ mod session;
 mod shell;
 mod terminal;
 mod termcore;
+#[cfg(unix)]
+mod termd;
 mod timers;
 mod thesaurus;
 mod sidecar;
@@ -1325,7 +1327,7 @@ fn terminal_open(
     rows: u16,
     command: Option<String>,
 ) -> Result<()> {
-    terms.open(&app, termcore::Spec { id, cwd, cols, rows, command, title: None })
+    terms.open(&app, termcore::Spec { id, cwd, cols, rows, command, title: None, interactive: true })
 }
 
 // Off the main thread, so a keystroke never waits for another command running there. Calls may then run
@@ -1361,7 +1363,7 @@ fn terminal_snapshot(app: AppHandle, terms: State<terminal::Terminals>, id: Stri
 /// Returns the memo's path.
 #[tauri::command]
 fn terminal_capture_note(app: AppHandle, terms: State<terminal::Terminals>, vault: String, id: String, title: String) -> Result<String> {
-    let text = terms.host(&app).capture(&id, None, false)?;
+    let text = terms.capture(&app, &id, None, false)?;
     let path = scratch::create(Path::new(&vault), true)?;
     let mut body = std::fs::read_to_string(&path)?;
     body.push_str(&terminal::capture_note(&title, &text));
@@ -1900,6 +1902,15 @@ fn add_command_menus(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
         None => menu.append_items(&[&split, &tab])?,
     }
     Ok(())
+}
+
+/// `marq --termd`: the process the terminals run in (see `termd`).
+pub fn termd_main() {
+    #[cfg(unix)]
+    if let Err(e) = termd::serve() {
+        eprintln!("marq --termd: {e}");
+        std::process::exit(1);
+    }
 }
 
 pub fn run() {

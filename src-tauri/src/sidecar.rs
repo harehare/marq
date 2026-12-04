@@ -960,7 +960,6 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
 /// Terminals for agents: list and read the user's, start ones of their own (shown in a tab), type into them.
 fn term_rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) -> Result<Value> {
     let terms = app.state::<terminal::Terminals>();
-    let host = terms.host(app);
     let id = || p["id"].as_str().map(str::to_string).ok_or_else(|| Error::Other("id is required".into()));
     let lines = p["lines"].as_u64().map(|n| n as usize).unwrap_or(200);
     // A new terminal starts where the session works unless told otherwise.
@@ -968,8 +967,8 @@ fn term_rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Valu
         .or_else(|| session::meta(vault, session).ok().map(|m| m.cwd))
         .unwrap_or_else(|| vault.display().to_string());
     match method {
-        "term_list" => Ok(json!(host.list())),
-        "term_capture" => Ok(json!(host.capture(&id()?, Some(lines), false)?)),
+        "term_list" => Ok(json!(terms.list(app))),
+        "term_capture" => Ok(json!(terms.capture(app, &id()?, Some(lines), false)?)),
         "term_open" => Ok(json!(terms.start(app, &cwd(), p["command"].as_str().filter(|c| !c.is_empty()), p["title"].as_str())?)),
         "term_send" => {
             let id = id()?;
@@ -977,7 +976,7 @@ fn term_rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Valu
             for k in p["keys"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 data.push_str(&termcore::key_bytes(k).ok_or_else(|| Error::Other(format!("unknown key: {k}")))?);
             }
-            host.write(&id, &data, false)?;
+            terms.write(app, &id, &data, false)?;
             Ok(json!("Sent. Read the result with term_capture."))
         }
         "term_run" => {
@@ -986,7 +985,7 @@ fn term_rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Valu
             let wait = std::time::Duration::from_secs(p["timeout_secs"].as_u64().unwrap_or(120).min(600));
             let until = std::time::Instant::now() + wait;
             let exit = loop {
-                if let Some(code) = host.exit(&info.id)? {
+                if let Some(code) = terms.exit(app, &info.id)? {
                     break Some(code);
                 }
                 if std::time::Instant::now() >= until {
@@ -994,7 +993,7 @@ fn term_rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Valu
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             };
-            let output = host.capture(&info.id, Some(lines), false)?;
+            let output = terms.capture(app, &info.id, Some(lines), false)?;
             Ok(match exit {
                 Some(code) => json!({"id": info.id, "exit_code": code, "output": output}),
                 None => json!({"id": info.id, "running": true, "output": output,

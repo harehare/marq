@@ -58,8 +58,9 @@ export const mostUrgent = (rs: (TermRecord | null | undefined)[]): TermRecord | 
   rs.reduce<TermRecord | null>((a, r) => (r && (!a || URGENCY[r.state] > URGENCY[a.state]) ? r : a), null);
 
 /**
- * A login shell (or `command`) in `cwd`. It lives as long as its pane. With `attach`, the pane shows a terminal
- * that is already running (one an agent started) instead of starting its own.
+ * A login shell (or `command`) in `cwd`, as PTY `id` (or `attach`, one an agent started). It lives as long as its
+ * pane, not as long as the view: a pane shown again (after a restart too, when terminals outlive the app)
+ * picks up the running shell. Closing the pane or its tab ends it.
  */
 function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onStatus, onPty }: {
   id: string; cwd: string; command?: string; attach?: string;
@@ -93,8 +94,7 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
   const [exited, setExited] = useState(false);
 
   useEffect(() => {
-    // A PTY per mount, so a remount (StrictMode) never sees the old shell's exit.
-    const pty = attach ?? `${id}:${crypto.randomUUID().slice(0, 8)}`;
+    const pty = attach ?? id;
     onPtyRef.current(pty);
     const t = getSettings().terminal;
     const term = new Terminal({
@@ -120,8 +120,8 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
     termRef.current = term;
     fitRef.current = fit;
 
-    // Attaching: data that comes before the snapshot waits, and data the snapshot already shows is skipped.
-    let shown = attach ? -1 : Infinity;
+    // Data that comes before the snapshot waits, and data the snapshot already shows is skipped.
+    let shown = -1;
     let early: { seq: number; data: string }[] = [];
     const unData = listen<{ id: string; seq: number; data: string }>("terminal://data", (e) => {
       if (e.payload.id !== pty) return;
@@ -174,31 +174,36 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
     });
     const title = term.onTitleChange((t) => t && onTitleRef.current(t));
     const resize = term.onResize(({ cols, rows }) => api.terminalResize(pty, cols, rows).catch(() => {}));
-    // Start the shell once listening, so its first prompt is not lost; close it if unmounted meanwhile.
-    let disposed = false;
-    const start = attach
-      ? () => api.terminalSnapshot(pty).then((snap) => {
-          term.write(snap.data);
-          shown = snap.seq;
-          for (const d of early) if (d.seq > shown) term.write(d.data);
-          early = [];
-          if (snap.info.status) {
-            status = snap.info.status;
-            onStatusRef.current(status);
-          }
-          if (snap.info.title) onTitleRef.current(snap.info.title);
-          if (snap.info.exited) {
-            setExited(true);
-            onExitRef.current();
-          }
-          return api.terminalResize(pty, term.cols, term.rows);
-        })
-      : () => api.terminalOpen(pty, cwd, term.cols, term.rows, command);
+    // Once listening: show the shell if it is still running, otherwise start it, so its first prompt is not lost.
+    const start = async () => {
+      const snap = await api.terminalSnapshot(pty).catch(() => null);
+      if (!snap) {
+        shown = Infinity;
+        early = [];
+        if (attach) {
+          term.write("\r\nThis terminal has ended.\r\n");
+          setExited(true);
+          return;
+        }
+        return api.terminalOpen(pty, cwd, term.cols, term.rows, command);
+      }
+      term.write(snap.data);
+      shown = snap.seq;
+      for (const d of early) if (d.seq > shown) term.write(d.data);
+      early = [];
+      if (snap.info.status) {
+        status = snap.info.status;
+        onStatusRef.current(status);
+      }
+      if (snap.info.title) onTitleRef.current(snap.info.title);
+      if (snap.info.exited) {
+        setExited(true);
+        onExitRef.current();
+      }
+      return api.terminalResize(pty, term.cols, term.rows);
+    };
     Promise.all([unData, unExit, unStatus])
       .then(start)
-      .then(() => {
-        if (disposed) api.terminalClose(pty);
-      })
       .catch((e: unknown) => term.write(`\r\n${e}\r\n`));
 
     // Follow window resizes and theme switches.
@@ -210,8 +215,8 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
     const mq = matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", retheme);
 
+    // Unmounting only stops showing the shell; closing the pane or tab ends it.
     return () => {
-      disposed = true;
       ro.disconnect();
       mo.disconnect();
       mq.removeEventListener("change", retheme);
@@ -223,7 +228,6 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
       unStatus.then((f) => f());
       onStatusRef.current(null);
       onPtyRef.current(null);
-      api.terminalClose(pty);
       rendererRef.current();
       rendererRef.current = () => {};
       term.dispose();
@@ -263,6 +267,21 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
     </div>
   );
 }
+
+/** Where a terminal tab's panes are kept. */
+export const panesKey = (tab: string) => `marq.termPanes.${tab}`;
+
+function loadPanes(tab: string): { tree: Node; focus: string; counter: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(panesKey(tab)) ?? "null");
+    return v && v.tree && typeof v.focus === "string" && leafIds(v.tree).includes(v.focus) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether PTY `pty` belongs to the terminal tab `tab` (its panes are `<tab id>.<pane>`). */
+export const ownsPty = (tab: { id: string; attach?: string }, pty: string) => pty === tab.attach || pty.startsWith(`${tab.id}.`);
 
 /** The panes of a tab as a tree: a leaf is a shell, a split puts two subtrees side by side (`row`) or one above the other. */
 type Node = { k: "leaf"; id: string } | { k: "split"; dir: "row" | "column"; ratio: number; a: Node; b: Node };
@@ -339,10 +358,17 @@ export function TerminalView({ id, cwd, command, attach, active, title, onTitle,
   /** The most urgent of what the panes' programs report, null when nothing. */
   onStatus?: (status: TermRecord | null) => void;
 }) {
-  const [tree, setTree] = useState<Node>({ k: "leaf", id: "p0" });
-  const [focus, setFocus] = useState("p0");
+  // The panes, kept per tab so a tab shown again (or after a restart) finds its shells where they were.
+  const [saved] = useState(() => loadPanes(id));
+  const [tree, setTree] = useState<Node>(saved?.tree ?? { k: "leaf", id: "p0" });
+  const [focus, setFocus] = useState(saved?.focus ?? "p0");
   const [zoomed, setZoomed] = useState(false);
-  const counter = useRef(0);
+  const counter = useRef(saved?.counter ?? 0);
+  useEffect(() => {
+    try {
+      localStorage.setItem(panesKey(id), JSON.stringify({ tree, focus, counter: counter.current }));
+    } catch {}
+  }, [id, tree, focus]);
   const box = useRef<HTMLDivElement>(null);
   const [statuses, setStatuses] = useState<Record<string, TermRecord | null>>({});
   const ptys = useRef<Record<string, string | null>>({});
@@ -392,6 +418,8 @@ export function TerminalView({ id, cwd, command, attach, active, title, onTitle,
     const ids = leafIds(tree);
     const next = removeLeaf(tree, pane);
     if (!next) return false;
+    const pty = ptys.current[pane];
+    if (pty) api.terminalClose(pty).catch(() => {});
     const at = ids.indexOf(pane);
     setTree(next);
     setZoomed(false);

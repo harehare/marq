@@ -30,6 +30,18 @@ Moving never overwrites, never leaves the vault, and refuses `sessions/` and dot
 | `read_session(session_id)` | no | Another session's status, first prompt and latest result |
 | `send_to_session(session_id, text, reply?)` | yes | Send a message to another session. Messages start with "Message from another Marq session". With `reply` (default true), the answer to it comes back as a new message when that session finishes the turn |
 
+## Terminals
+
+| Tool | Approval | Description |
+| --- | --- | --- |
+| `term_list()` | no | The terminals in Marq's tabs: id, directory, title, whether it has exited, and what its program reports (`status`: idle, working, done, blocked with `kind` permission/question/auth, error; and `msg`) |
+| `term_capture(id, lines?)` | no | A terminal's screen and scrollback as plain text, the last `lines` lines (default 200) |
+| `term_open(command?, cwd?, title?)` | yes | Open a terminal in a new tab beside yours, running a shell or `command`. `cwd` defaults to where the session works |
+| `term_send(id, text?, keys?)` | yes | Type `text` into a terminal, then `keys` by name: enter, tab, escape, backspace, arrows, home, end, pageup, pagedown, delete, space, `ctrl-<letter>` |
+| `term_run(command, cwd?, title?, timeout_secs?, lines?)` | yes | Run `command` in a new tab you can watch, wait for it (default 120 s, at most 600) and return its exit code and last lines. Still running then, it stays open |
+
+Commands that agents start run in a login shell without its interactive startup files, so a `.zshrc` that starts tmux or zellij does not take them over. A tab opened this way does not take the focus.
+
 ## Follow-ups and progress
 
 | Tool | Approval | Description |
