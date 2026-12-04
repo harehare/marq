@@ -351,6 +351,8 @@ export const api = {
   /** A running terminal's history and screen, to start showing it; data events up to `seq` are in it. */
   terminalSnapshot: (id: string) => invoke<TermSnapshot>("terminal_snapshot", { id }),
   terminalList: () => invoke<TermInfo[]>("terminal_list"),
+  /** The terminal's screen and history in a new scratch memo; returns its path. */
+  terminalCaptureNote: (vault: string, id: string, title: string) => invoke<string>("terminal_capture_note", { vault, id, title }),
   terminalResize: (id: string, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
   /** `ollama:<name>` for each model the local Ollama has; rejects when Ollama is not running. */

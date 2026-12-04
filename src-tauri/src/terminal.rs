@@ -80,6 +80,13 @@ fn uuid_like() -> String {
     format!("{:016x}", n ^ (std::process::id() as u128) << 40)
 }
 
+/// A captured terminal as Markdown: a heading and the text in a fence longer than any backtick run in it.
+pub fn capture_note(title: &str, text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("\n# {}\n\n{fence}text\n{}\n{fence}\n", title.trim(), text.trim_end())
+}
+
 /// The shell (or `command` run by one) for a terminal in `cwd`, with the environment a terminal has.
 pub fn build(cwd: &str, command: Option<&str>) -> CommandBuilder {
     let (configured, args) = config::terminal_shell();
@@ -143,6 +150,12 @@ fn posix(shell: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fences_a_capture_past_its_backticks() {
+        assert_eq!(super::capture_note("t", "a ``` b"), "\n# t\n\n````text\na ``` b\n````\n");
+        assert!(super::capture_note("t", "x").contains("```text\nx\n```"));
+    }
+
     #[test]
     fn tells_posix_shells() {
         assert!(super::posix("/bin/zsh") && super::posix("/opt/homebrew/bin/bash") && super::posix("sh"));

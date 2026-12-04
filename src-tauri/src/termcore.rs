@@ -179,8 +179,9 @@ impl Records {
                 r.seq = self.seq;
                 self.map.insert(r.id.clone(), r);
                 while self.map.len() > MAX_RECORDS {
-                    let oldest = self.map.values().min_by_key(|r| r.seq).map(|r| r.id.clone());
-                    oldest.map(|k| self.map.remove(&k));
+                    if let Some(oldest) = self.map.values().min_by_key(|r| r.seq).map(|r| r.id.clone()) {
+                        self.map.remove(&oldest);
+                    }
                 }
                 true
             }
@@ -557,7 +558,9 @@ impl Host {
             let r = &mut vt.0.callbacks_mut().records;
             r.ack().then(|| Event::Status { id: id.into(), status: r.top(), records: r.all() })
         };
-        ev.map(|e| (self.sink)(e));
+        if let Some(e) = ev {
+            (self.sink)(e)
+        }
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
@@ -632,6 +635,33 @@ impl Host {
     }
 }
 
+/// The bytes a named key sends: `enter`, `tab`, `escape`, `backspace`, `up` / `down` / `left` / `right`,
+/// `home`, `end`, `pageup`, `pagedown`, `delete`, `space`, or `ctrl-<letter>` (`ctrl-c`). None for others.
+pub fn key_bytes(name: &str) -> Option<String> {
+    let n = name.trim().to_ascii_lowercase().replace(['+', '_'], "-");
+    Some(match n.as_str() {
+        "enter" | "return" => "\r".into(),
+        "tab" => "\t".into(),
+        "escape" | "esc" => "\x1b".into(),
+        "backspace" => "\x7f".into(),
+        "space" => " ".into(),
+        "up" => "\x1b[A".into(),
+        "down" => "\x1b[B".into(),
+        "right" => "\x1b[C".into(),
+        "left" => "\x1b[D".into(),
+        "home" => "\x1b[H".into(),
+        "end" => "\x1b[F".into(),
+        "pageup" => "\x1b[5~".into(),
+        "pagedown" => "\x1b[6~".into(),
+        "delete" => "\x1b[3~".into(),
+        _ => {
+            let c = n.strip_prefix("ctrl-").or_else(|| n.strip_prefix("c-"))?;
+            let b = c.bytes().next().filter(|b| c.len() == 1 && b.is_ascii_lowercase())?;
+            ((b - b'a' + 1) as char).to_string()
+        }
+    })
+}
+
 /// Text without its escape codes.
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -643,7 +673,7 @@ pub fn strip_ansi(s: &str) -> String {
         }
         match chars.next() {
             Some('[') => {
-                while let Some(c) = chars.next() {
+                for c in chars.by_ref() {
                     if ('@'..='~').contains(&c) {
                         break;
                     }
@@ -740,6 +770,15 @@ mod tests {
         let text: Vec<&str> = rows.iter().map(|r| r.trim()).filter(|r| !r.is_empty()).collect();
         assert_eq!(text, (1..=8).map(|i| format!("line {i}")).collect::<Vec<_>>());
         assert_eq!(vt.screen().scrollback(), 0);
+    }
+
+    #[test]
+    fn names_keys() {
+        assert_eq!(key_bytes("Enter").as_deref(), Some("\r"));
+        assert_eq!(key_bytes("ctrl-c").as_deref(), Some("\x03"));
+        assert_eq!(key_bytes("C+d").as_deref(), Some("\x04"));
+        assert_eq!(key_bytes("up").as_deref(), Some("\x1b[A"));
+        assert_eq!(key_bytes("hyper"), None);
     }
 
     #[test]

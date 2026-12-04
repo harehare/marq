@@ -17,7 +17,7 @@ import { setVaultFiles } from "./wikilinks";
 import { NoteEditor } from "./NoteEditor";
 import { SessionView } from "./SessionView";
 import { QueryView } from "./QueryView";
-import { TerminalView, PANE_EVENT, type PaneAction, type PaneRequest } from "./TerminalView";
+import { TerminalView, PANE_EVENT, CAPTURE_EVENT, type PaneAction, type PaneRequest, type TerminalCapture } from "./TerminalView";
 import { BoardView } from "./BoardView";
 import { QuickOpen } from "./QuickOpen";
 import { SearchView } from "./SearchView";
@@ -1131,6 +1131,17 @@ export default function App() {
     openTab({ key: `terminal:${id}`, kind: "terminal", id, cwd, command, title: title ?? cwd.split("/").pop() ?? "Terminal" });
   };
 
+  // Copy mode: a terminal's screen and history open in a scratch memo, in the editor.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { pty, title } = (e as CustomEvent<TerminalCapture>).detail;
+      if (!vault) return;
+      api.terminalCaptureNote(vault, pty, title).then((path) => openNote(path, undefined, true), (err) => void message(String(err), { kind: "error" }));
+    };
+    window.addEventListener(CAPTURE_EVENT, on);
+    return () => window.removeEventListener(CAPTURE_EVENT, on);
+  });
+
   // A terminal an agent started opens in a tab next to the others, without taking the focus.
   useEffect(() => {
     const un = listen<TermInfo>("terminal://started", (e) => {
@@ -1631,6 +1642,7 @@ export default function App() {
     "terminal.paneUp": { label: "Terminal: focus the pane above", run: () => void terminalPane("up") },
     "terminal.paneDown": { label: "Terminal: focus the pane below", run: () => void terminalPane("down") },
     "terminal.paneZoom": { label: "Terminal: zoom the focused pane (toggle)", run: () => void terminalPane("zoom") },
+    "terminal.capture": { label: "Terminal: open the screen and history in a scratch memo, to search and copy (copy mode)", run: () => void terminalPane("capture") },
     "terminal.paneClose": { label: "Terminal: close the focused pane", run: () => void terminalPane("close") },
     "tab.next": { label: "Next tab", run: () => cycleTab(1) },
     "tab.prev": { label: "Previous tab", run: () => cycleTab(-1) },
@@ -2320,7 +2332,7 @@ export default function App() {
               {t.kind === "compare" && <CompareView vault={vault} ids={t.ids} sessions={sessions} onOpenSession={openSession} onChanged={refresh} />}
               {t.kind === "session" && <SessionView vault={vault} sessionId={t.id} onOpenOrigin={openNote} onOpenSession={openSession}
                 onSendExcerpt={(excerpt) => setSending({ excerpt, exclude: t.id })} />}
-              {t.kind === "terminal" && <TerminalView id={t.id} cwd={t.cwd} command={t.command} attach={t.attach} active={t.key === active}
+              {t.kind === "terminal" && <TerminalView id={t.id} cwd={t.cwd} command={t.command} attach={t.attach} active={t.key === active} title={t.title}
                 onStatus={(st) => onTermStatus(t.key, t.title, st)}
                 onTitle={(title) => setTabs((prev) => {
                   // Programs set the same title over and over; only a new one is worth a render.

@@ -44,6 +44,7 @@ const DEFAULT_KEYS: Keymap = {
     "terminal.paneUp": ["Cmd+Alt+Up"],
     "terminal.paneDown": ["Cmd+Alt+Down"],
     "terminal.paneZoom": ["Cmd+Shift+Enter"],
+    "terminal.capture": ["Cmd+Shift+C"],
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`tab.goto.${n}`, [`Cmd+${n}`]])),
     "tree.focus": ["Cmd+Shift+E"],
     "sidebar.toggle": ["Cmd+B"],

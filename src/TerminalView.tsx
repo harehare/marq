@@ -61,8 +61,10 @@ export const mostUrgent = (rs: (TermRecord | null | undefined)[]): TermRecord | 
  * A login shell (or `command`) in `cwd`. It lives as long as its pane. With `attach`, the pane shows a terminal
  * that is already running (one an agent started) instead of starting its own.
  */
-function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onStatus }: {
+function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onStatus, onPty }: {
   id: string; cwd: string; command?: string; attach?: string;
+  /** The id of the PTY the pane shows, once it has one. */
+  onPty: (pty: string | null) => void;
   /** What the pane's program reports about itself (OSC 7501), null when nothing. */
   onStatus: (status: TermRecord | null) => void;
   /** The pane is the one that takes the keys, in a tab that is shown. */
@@ -75,10 +77,12 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
   const onTitleRef = useRef(onTitle);
   const onExitRef = useRef(onExit);
   const onStatusRef = useRef(onStatus);
+  const onPtyRef = useRef(onPty);
   useLayoutEffect(() => {
     onTitleRef.current = onTitle;
     onExitRef.current = onExit;
     onStatusRef.current = onStatus;
+    onPtyRef.current = onPty;
   });
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -91,6 +95,7 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
   useEffect(() => {
     // A PTY per mount, so a remount (StrictMode) never sees the old shell's exit.
     const pty = attach ?? `${id}:${crypto.randomUUID().slice(0, 8)}`;
+    onPtyRef.current(pty);
     const t = getSettings().terminal;
     const term = new Terminal({
       fontFamily: fontFamily(t),
@@ -217,6 +222,7 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
       unExit.then((f) => f());
       unStatus.then((f) => f());
       onStatusRef.current(null);
+      onPtyRef.current(null);
       api.terminalClose(pty);
       rendererRef.current();
       rendererRef.current = () => {};
@@ -315,12 +321,17 @@ function neighbor(leaves: { id: string; r: Rect }[], from: string, dir: "left" |
 }
 
 /** What `marq:terminal-pane` asks of a tab's panes. `handled` is set when a pane took the request. */
-export type PaneAction = "splitRight" | "splitDown" | "close" | "zoom" | "next" | "left" | "right" | "up" | "down";
+export type PaneAction = "splitRight" | "splitDown" | "close" | "zoom" | "next" | "left" | "right" | "up" | "down" | "capture";
+/** Asks the app to put a terminal's screen and history in a scratch memo (copy mode). */
+export type TerminalCapture = { pty: string; title: string };
+export const CAPTURE_EVENT = "marq:terminal-capture";
 export type PaneRequest = { id: string; action: PaneAction; handled?: boolean };
 export const PANE_EVENT = "marq:terminal-pane";
 
 /** A tab of terminals, split like tmux: each pane has its own shell, which lives as long as the pane. */
-export function TerminalView({ id, cwd, command, attach, active, onTitle, onStatus }: {
+export function TerminalView({ id, cwd, command, attach, active, title, onTitle, onStatus }: {
+  /** The tab's name, for what is taken out of it. */
+  title?: string;
   id: string; cwd: string; command?: string;
   /** A running terminal to show in the first pane instead of a new shell. */
   attach?: string;
@@ -334,6 +345,7 @@ export function TerminalView({ id, cwd, command, attach, active, onTitle, onStat
   const counter = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const [statuses, setStatuses] = useState<Record<string, TermRecord | null>>({});
+  const ptys = useRef<Record<string, string | null>>({});
   const top = mostUrgent(Object.values(statuses));
   const onStatusRef = useRef(onStatus);
   useLayoutEffect(() => {
@@ -360,6 +372,11 @@ export function TerminalView({ id, cwd, command, attach, active, onTitle, onStat
       case "splitRight": split("row"); return true;
       case "splitDown": split("column"); return true;
       case "close": return closePane(focus);
+      case "capture": {
+        const pty = ptys.current[focus];
+        if (pty) window.dispatchEvent(new CustomEvent<TerminalCapture>(CAPTURE_EVENT, { detail: { pty, title: title || cwd.split("/").pop() || "Terminal" } }));
+        return !!pty;
+      }
       case "zoom":
         if (ids.length > 1) setZoomed(!zoomed);
         return ids.length > 1;
@@ -415,6 +432,7 @@ export function TerminalView({ id, cwd, command, attach, active, onTitle, onStat
         return (
           <TerminalPane key={l.id} id={`${id}.${l.id}`} cwd={cwd} command={l.id === "p0" ? command : undefined}
             attach={l.id === "p0" ? attach : undefined}
+            onPty={(pty) => (ptys.current[l.id] = pty)}
             onStatus={(st) => setStatuses((prev) => (prev[l.id] === st ? prev : { ...prev, [l.id]: st }))}
             active={active && l.id === focus} multi={multi} focused={l.id === focus}
             style={hidden ? { display: "none" } : pct(zoomed ? FULL : l.r)}

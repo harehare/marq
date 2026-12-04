@@ -1357,6 +1357,18 @@ fn terminal_snapshot(app: AppHandle, terms: State<terminal::Terminals>, id: Stri
     terms.snapshot(&app, &id)
 }
 
+/// A terminal's screen and history in a new scratch memo, to read, search and copy from in the editor.
+/// Returns the memo's path.
+#[tauri::command]
+fn terminal_capture_note(app: AppHandle, terms: State<terminal::Terminals>, vault: String, id: String, title: String) -> Result<String> {
+    let text = terms.host(&app).capture(&id, None, false)?;
+    let path = scratch::create(Path::new(&vault), true)?;
+    let mut body = std::fs::read_to_string(&path)?;
+    body.push_str(&terminal::capture_note(&title, &text));
+    std::fs::write(&path, body)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 fn terminal_list(app: AppHandle, terms: State<terminal::Terminals>) -> Vec<termcore::Info> {
     terms.list(&app)
@@ -1962,6 +1974,7 @@ pub fn run() {
             terminal_ack,
             terminal_snapshot,
             terminal_list,
+            terminal_capture_note,
             list_files,
             read_note,
             write_note,

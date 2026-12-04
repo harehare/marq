@@ -56,12 +56,43 @@ function boardTools(sessionId: string) {
   ];
 }
 
+/** The user's terminals in Marq: read them, and (with the user's approval) start or type into them. */
+function terminalTools(sessionId: string) {
+  const id = z.string().describe("The terminal's id, from term_list or term_open");
+  const lines = z.number().optional().describe("How many of the last lines to return (default 200)");
+  return [
+    tool("term_list",
+      "List the terminals open in Marq's tabs: id, working directory, title, whether it has exited, and what its program reports about " +
+        "itself (status: idle, working, done, blocked with kind permission/question/auth, error; and msg). Use it to see what the user is running.",
+      {}, async () => text(await rpc("term_list", { session: sessionId }))),
+    tool("term_capture", "Read a terminal's screen and history as plain text, the last `lines` lines.",
+      { id, lines }, async (a) => text(await rpc("term_capture", { ...a, session: sessionId }))),
+    tool("term_open",
+      "Open a terminal in a new Marq tab, beside the user's, running a shell or `command`. It keeps running after you are done, so use it " +
+        "for servers, watchers and interactive programs the user should see; for a command whose result you need, use your own shell or term_run. " +
+        "cwd defaults to where this session works. The user approves each one.",
+      { command: z.string().optional(), cwd: z.string().optional(), title: z.string().optional().describe("The tab's name") },
+      async (a) => text(await rpc("term_open", { ...a, session: sessionId }))),
+    tool("term_send",
+      "Type into a terminal: `text` as is, then `keys` by name (enter, tab, escape, backspace, up, down, left, right, home, end, " +
+        "pageup, pagedown, delete, space, ctrl-<letter>). Add keys [\"enter\"] to run a command line. Read the result with term_capture. The user approves each one.",
+      { id, text: z.string().optional(), keys: z.array(z.string()).optional() },
+      async (a) => text(await rpc("term_send", { ...a, session: sessionId }))),
+    tool("term_run",
+      "Run `command` in a new terminal tab the user can watch, wait for it to end (up to timeout_secs, default 120, at most 600) and " +
+        "return its exit code and the last `lines` lines of output. If it is still running then, it stays open; read it later with term_capture. The user approves each one.",
+      { command: z.string(), cwd: z.string().optional(), title: z.string().optional(), timeout_secs: z.number().optional(), lines },
+      async (a) => text(await rpc("term_run", { ...a, session: sessionId }))),
+  ];
+}
+
 export function vaultServer(sessionId: string) {
   return createSdkMcpServer({
     name: "marq",
     version: "0.1.0",
     tools: [
       ...boardTools(sessionId),
+      ...terminalTools(sessionId),
       tool("search_notes", "Search the user's notes (Markdown knowledge base) by text. Words also match their synonyms and narrower terms from the vault's glossary and notes' aliases; tag:<name> (or #name) keeps notes with that tag; type:<request|doc|note|session|…>, status:<todo|review|done|…>, project:<part of its path>, workspace:<name> and since:/before:<YYYY-MM-DD or 7d> narrow by frontmatter, and work without any words to list notes. Returns matching paths and lines.",
         { text: z.string() }, async (a) => text(await rpc("search_notes", { ...a, session: sessionId }))),
       tool("query_notes", "Run an mq query (jq-like language for Markdown) over notes matching a glob relative to the vault, e.g. glob 'sessions/*.md' and query 'section::find(\"Learnings\") | section::body()'. aggregate defaults to true (mq -A).",
@@ -142,9 +173,10 @@ export function vaultServer(sessionId: string) {
 }
 
 // Pre-approved: they only read the vault and sessions, or write Marq's own files in the vault.
-// send_to_session is left out so each send goes through the approval card.
+// send_to_session is left out so each send goes through the approval card; so are term_open, term_send and
+// term_run, which run commands in the user's terminals. term_list and term_capture only read them.
 // move_note, trash_note and tag_note change the user's notes, so they ask too.
 export const VAULT_TOOLS = ["search_notes", "query_notes", "read_note", "list_comments", "note_links", "list_learnings", "write_knowledge", "write_doc", "append_learning", "set_tags", "set_progress", "set_followup", "list_followups", "cancel_followup", "list_sessions", "related_sessions", "search_sessions", "read_session",
-  "list_notes", "create_folder",
+  "list_notes", "create_folder", "term_list", "term_capture",
   "list_boards", "read_board", "search_cards", "board_add_card", "board_update_card", "board_add_list", "create_board", "write_spec", "spec_to_board"]
   .map((t) => `mcp__marq__${t}`);
