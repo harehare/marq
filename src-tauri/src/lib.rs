@@ -23,6 +23,7 @@ mod scratch;
 mod session;
 mod shell;
 mod terminal;
+mod termcore;
 mod timers;
 mod thesaurus;
 mod sidecar;
@@ -1324,24 +1325,41 @@ fn terminal_open(
     rows: u16,
     command: Option<String>,
 ) -> Result<()> {
-    terms.open(&app, &id, &cwd, cols, rows, command.as_deref())
+    terms.open(&app, termcore::Spec { id, cwd, cols, rows, command, title: None })
 }
 
 // Off the main thread, so a keystroke never waits for another command running there. Calls may then run
-// in any order, so the webview sends one at a time.
+// in any order, so the webview sends one at a time. `user`: typed keys, which acknowledge a finished program.
 #[tauri::command(async)]
-fn terminal_write(terms: State<terminal::Terminals>, id: String, data: String) -> Result<()> {
-    terms.write(&id, &data)
+fn terminal_write(app: AppHandle, terms: State<terminal::Terminals>, id: String, data: String, user: Option<bool>) -> Result<()> {
+    terms.write(&app, &id, &data, user.unwrap_or(false))
 }
 
 #[tauri::command]
-fn terminal_resize(terms: State<terminal::Terminals>, id: String, cols: u16, rows: u16) -> Result<()> {
-    terms.resize(&id, cols, rows)
+fn terminal_resize(app: AppHandle, terms: State<terminal::Terminals>, id: String, cols: u16, rows: u16) -> Result<()> {
+    terms.resize(&app, &id, cols, rows)
 }
 
 #[tauri::command]
-fn terminal_close(terms: State<terminal::Terminals>, id: String) {
-    terms.close(&id)
+fn terminal_close(app: AppHandle, terms: State<terminal::Terminals>, id: String) {
+    terms.close(&app, &id)
+}
+
+/// The user has seen what a terminal's program finished with.
+#[tauri::command]
+fn terminal_ack(app: AppHandle, terms: State<terminal::Terminals>, id: String) {
+    terms.ack(&app, &id)
+}
+
+/// A running terminal's screen and history, to start showing it.
+#[tauri::command]
+fn terminal_snapshot(app: AppHandle, terms: State<terminal::Terminals>, id: String) -> Result<termcore::Snapshot> {
+    terms.snapshot(&app, &id)
+}
+
+#[tauri::command]
+fn terminal_list(app: AppHandle, terms: State<terminal::Terminals>) -> Vec<termcore::Info> {
+    terms.list(&app)
 }
 
 /// The models an agent lists for the new-task dialog.
@@ -1941,6 +1959,9 @@ pub fn run() {
             terminal_write,
             terminal_resize,
             terminal_close,
+            terminal_ack,
+            terminal_snapshot,
+            terminal_list,
             list_files,
             read_note,
             write_note,

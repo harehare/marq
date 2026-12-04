@@ -346,6 +346,11 @@ export const api = {
   writeConfig: (changes: Record<string, unknown>) => invoke<void>("write_config", { changes }),
   shells: () => invoke<string[]>("shells"),
   terminalWrite: (id: string, data: string) => invoke<void>("terminal_write", { id, data }),
+  /** The user has seen what the terminal's program finished or failed with. */
+  terminalAck: (id: string) => invoke<void>("terminal_ack", { id }),
+  /** A running terminal's history and screen, to start showing it; data events up to `seq` are in it. */
+  terminalSnapshot: (id: string) => invoke<TermSnapshot>("terminal_snapshot", { id }),
+  terminalList: () => invoke<TermInfo[]>("terminal_list"),
   terminalResize: (id: string, cols: number, rows: number) => invoke<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: string) => invoke<void>("terminal_close", { id }),
   /** `ollama:<name>` for each model the local Ollama has; rejects when Ollama is not running. */
@@ -373,3 +378,14 @@ export type InboxEvent = {
   created: string;
   updated: string;
 };
+
+/** What a program in a terminal reports about itself (OSC 7501). `id` is empty for the program's own record. */
+export type TermState = "idle" | "working" | "done" | "blocked" | "error";
+export type TermRecord = {
+  id: string; state: TermState; kind?: "permission" | "question" | "auth"; progress?: number;
+  app?: string; title?: string; msg?: string;
+};
+export type TermInfo = {
+  id: string; cwd: string; command?: string; title: string; started: number; exited: boolean; code?: number; status?: TermRecord;
+};
+export type TermSnapshot = { seq: number; data: string; info: TermInfo };

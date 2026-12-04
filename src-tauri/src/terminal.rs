@@ -1,118 +1,106 @@
-//! Terminals in tabs: a login shell on a PTY, streamed to xterm.js in the webview.
+//! Terminals in tabs: a login shell on a PTY, streamed to xterm.js in the webview. The PTYs, their screens and
+//! what their programs report (OSC 7501) live in a `termcore::Host`; this is the app's side of it.
 
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::CommandBuilder;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::termcore::{Event, Host, Info, Snapshot, Spec};
 use crate::{config, shell, vault};
 
-struct Term {
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    child: Box<dyn Child + Send + Sync>,
+#[derive(Default)]
+pub struct Terminals(OnceLock<Host>);
+
+/// The events a host sends, as the webview hears them: `terminal://data`, `exit`, `status`, `title`.
+fn emit(app: &AppHandle, ev: Event) {
+    let name = match &ev {
+        Event::Data { .. } => "terminal://data",
+        Event::Exit { .. } => "terminal://exit",
+        Event::Status { .. } => "terminal://status",
+        Event::Title { .. } => "terminal://title",
+    };
+    let _ = app.emit(name, ev);
 }
 
-#[derive(Default)]
-pub struct Terminals(Mutex<HashMap<String, Term>>);
-
 impl Terminals {
+    pub fn host(&self, app: &AppHandle) -> &Host {
+        self.0.get_or_init(|| {
+            let app = app.clone();
+            Host::new(std::sync::Arc::new(move |ev| emit(&app, ev)))
+        })
+    }
+
     /// A login shell, or `command` run by one.
-    pub fn open(&self, app: &AppHandle, id: &str, cwd: &str, cols: u16, rows: u16, command: Option<&str>) -> Result<()> {
-        let pty = native_pty_system()
-            .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-            .map_err(|e| Error::Other(format!("could not open a terminal: {e}")))?;
-        let (configured, args) = config::terminal_shell();
-        let shell = configured.unwrap_or_else(shell::default_shell);
-        let mut cmd = match command {
-            Some(c) => command_builder(&shell, c),
-            None => {
-                let mut cmd = CommandBuilder::new(&shell);
-                // A login shell on Unix; PowerShell and cmd have no such thing.
-                cmd.args(args.unwrap_or_else(|| if cfg!(unix) { vec!["-l".into()] } else { vec![] }));
-                cmd
-            }
-        };
-        cmd.cwd(vault::expand_home(cwd));
-        cmd.env("PATH", shell::path());
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        if let Some(lang) = shell::lang() {
-            cmd.env("LANG", lang);
+    pub fn open(&self, app: &AppHandle, spec: Spec) -> Result<()> {
+        let cmd = build(&spec.cwd, spec.command.as_deref());
+        self.host(app).open(spec, cmd)
+    }
+
+    /// A terminal started for an agent (or anything but a tab): the webview is told to show it in a new tab.
+    pub fn start(&self, app: &AppHandle, cwd: &str, command: Option<&str>, title: Option<&str>) -> Result<Info> {
+        let id = format!("agent-{}", &uuid_like()[..8]);
+        let spec = Spec { id: id.clone(), cwd: cwd.into(), cols: 120, rows: 32, command: command.map(Into::into), title: title.map(Into::into) };
+        self.open(app, spec)?;
+        let info = self.host(app).info(&id)?;
+        let _ = app.emit("terminal://started", json!(info));
+        Ok(info)
+    }
+
+    pub fn write(&self, app: &AppHandle, id: &str, data: &str, user: bool) -> Result<()> {
+        self.host(app).write(id, data, user)
+    }
+
+    pub fn resize(&self, app: &AppHandle, id: &str, cols: u16, rows: u16) -> Result<()> {
+        self.host(app).resize(id, cols, rows)
+    }
+
+    pub fn close(&self, app: &AppHandle, id: &str) {
+        self.host(app).close(id)
+    }
+
+    pub fn ack(&self, app: &AppHandle, id: &str) {
+        self.host(app).ack(id)
+    }
+
+    pub fn snapshot(&self, app: &AppHandle, id: &str) -> Result<Snapshot> {
+        self.host(app).snapshot(id)
+    }
+
+    pub fn list(&self, app: &AppHandle) -> Vec<Info> {
+        self.host(app).list()
+    }
+}
+
+fn uuid_like() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{:016x}", n ^ (std::process::id() as u128) << 40)
+}
+
+/// The shell (or `command` run by one) for a terminal in `cwd`, with the environment a terminal has.
+pub fn build(cwd: &str, command: Option<&str>) -> CommandBuilder {
+    let (configured, args) = config::terminal_shell();
+    let shell = configured.unwrap_or_else(shell::default_shell);
+    let mut cmd = match command {
+        Some(c) => command_builder(&shell, c),
+        None => {
+            let mut cmd = CommandBuilder::new(&shell);
+            // A login shell on Unix; PowerShell and cmd have no such thing.
+            cmd.args(args.unwrap_or_else(|| if cfg!(unix) { vec!["-l".into()] } else { vec![] }));
+            cmd
         }
-        let child = pty.slave.spawn_command(cmd).map_err(|e| Error::Other(format!("could not start {shell}: {e}")))?;
-        drop(pty.slave);
-        let mut reader = pty.master.try_clone_reader().map_err(|e| Error::Other(e.to_string()))?;
-        let writer = pty.master.take_writer().map_err(|e| Error::Other(e.to_string()))?;
-
-        let (app, tid) = (app.clone(), id.to_string());
-        // Output goes to the webview from its own thread: while one event is being sent, what the shell writes
-        // meanwhile piles up and goes in the next, so heavy output means fewer, larger events. Nothing waits
-        // for more, so a keystroke's echo is not delayed.
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            while let Ok(mut data) = rx.recv() {
-                while data.len() < 512 * 1024 {
-                    match rx.try_recv() {
-                        Ok(more) => data.push_str(&more),
-                        Err(_) => break,
-                    }
-                }
-                let _ = app.emit("terminal://data", json!({"id": tid, "data": data}));
-            }
-            let _ = app.emit("terminal://exit", json!({"id": tid}));
-        });
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            // Bytes of a UTF-8 character split across reads.
-            let mut rest: Vec<u8> = vec![];
-            while let Ok(n) = reader.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                rest.extend_from_slice(&buf[..n]);
-                let valid = match std::str::from_utf8(&rest) {
-                    Ok(_) => rest.len(),
-                    Err(e) if e.error_len().is_none() => e.valid_up_to(),
-                    Err(_) => rest.len(),
-                };
-                let data = String::from_utf8_lossy(&rest[..valid]).into_owned();
-                rest.drain(..valid);
-                if !data.is_empty() && tx.send(data).is_err() {
-                    break;
-                }
-            }
-        });
-
-        self.0.lock().unwrap().insert(id.to_string(), Term { master: pty.master, writer, child });
-        Ok(())
+    };
+    cmd.cwd(vault::expand_home(cwd));
+    cmd.env("PATH", shell::path());
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    if let Some(lang) = shell::lang() {
+        cmd.env("LANG", lang);
     }
-
-    pub fn write(&self, id: &str, data: &str) -> Result<()> {
-        let mut terms = self.0.lock().unwrap();
-        let t = terms.get_mut(id).ok_or_else(|| Error::Other("the terminal is closed".into()))?;
-        t.writer.write_all(data.as_bytes())?;
-        Ok(())
-    }
-
-    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
-        if let Some(t) = self.0.lock().unwrap().get(id) {
-            t.master
-                .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-                .map_err(|e| Error::Other(e.to_string()))?;
-        }
-        Ok(())
-    }
-
-    pub fn close(&self, id: &str) {
-        if let Some(mut t) = self.0.lock().unwrap().remove(id) {
-            let _ = t.child.kill();
-        }
-    }
+    cmd
 }
 
 /// `command` run by `shell`. Commands are written for sh, which nu, fish and the like don't parse, so those

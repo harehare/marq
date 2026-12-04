@@ -6,7 +6,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
-import { api } from "./api";
+import { api, type TermRecord, type TermState } from "./api";
 import { getSettings, quote, useSettings, type Settings } from "./settings";
 
 /** xterm colors from the app's CSS tokens. */
@@ -52,9 +52,19 @@ function attachRenderer(term: Terminal, ligatures: boolean): () => void {
   }
 }
 
-/** A login shell (or `command`) in `cwd`. It lives as long as its pane. */
-function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle, onExit, onFocus }: {
-  id: string; cwd: string; command?: string;
+/** How much a state asks for the user; a tab shows its panes' highest. */
+const URGENCY: Record<TermState, number> = { idle: 0, done: 1, working: 2, error: 3, blocked: 4 };
+export const mostUrgent = (rs: (TermRecord | null | undefined)[]): TermRecord | null =>
+  rs.reduce<TermRecord | null>((a, r) => (r && (!a || URGENCY[r.state] > URGENCY[a.state]) ? r : a), null);
+
+/**
+ * A login shell (or `command`) in `cwd`. It lives as long as its pane. With `attach`, the pane shows a terminal
+ * that is already running (one an agent started) instead of starting its own.
+ */
+function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onStatus }: {
+  id: string; cwd: string; command?: string; attach?: string;
+  /** What the pane's program reports about itself (OSC 7501), null when nothing. */
+  onStatus: (status: TermRecord | null) => void;
   /** The pane is the one that takes the keys, in a tab that is shown. */
   active: boolean;
   /** The tab has more than one pane; `focused` marks the one with the keys. */
@@ -64,9 +74,11 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
 }) {
   const onTitleRef = useRef(onTitle);
   const onExitRef = useRef(onExit);
+  const onStatusRef = useRef(onStatus);
   useLayoutEffect(() => {
     onTitleRef.current = onTitle;
     onExitRef.current = onExit;
+    onStatusRef.current = onStatus;
   });
   const host = useRef<HTMLDivElement>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -78,7 +90,7 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
 
   useEffect(() => {
     // A PTY per mount, so a remount (StrictMode) never sees the old shell's exit.
-    const pty = `${id}:${crypto.randomUUID().slice(0, 8)}`;
+    const pty = attach ?? `${id}:${crypto.randomUUID().slice(0, 8)}`;
     const t = getSettings().terminal;
     const term = new Terminal({
       fontFamily: fontFamily(t),
@@ -103,8 +115,21 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
     termRef.current = term;
     fitRef.current = fit;
 
-    const unData = listen<{ id: string; data: string }>("terminal://data", (e) => {
-      if (e.payload.id === pty) term.write(e.payload.data);
+    // Attaching: data that comes before the snapshot waits, and data the snapshot already shows is skipped.
+    let shown = attach ? -1 : Infinity;
+    let early: { seq: number; data: string }[] = [];
+    const unData = listen<{ id: string; seq: number; data: string }>("terminal://data", (e) => {
+      if (e.payload.id !== pty) return;
+      if (shown === Infinity) return term.write(e.payload.data);
+      if (shown < 0) return void early.push(e.payload);
+      if (e.payload.seq > shown) term.write(e.payload.data);
+    });
+    // Finished and failed reports stay until the user is back at the pane and presses a key.
+    let status: TermRecord | null = null;
+    const unStatus = listen<{ id: string; status: TermRecord | null }>("terminal://status", (e) => {
+      if (e.payload.id !== pty) return;
+      status = e.payload.status ?? null;
+      onStatusRef.current(status);
     });
     const unExit = listen<{ id: string }>("terminal://exit", (e) => {
       if (e.payload.id !== pty) return;
@@ -131,6 +156,10 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
     // xterm sends a bare CR for Enter whatever the modifiers, so Shift+Enter would submit. Send
     // ESC CR instead (Meta+Enter), which Claude Code and most line editors take as a new line.
     term.attachCustomKeyEventHandler((e) => {
+      if (e.type === "keydown" && (status?.state === "done" || status?.state === "error")) {
+        status = null;
+        api.terminalAck(pty).catch(() => {});
+      }
       if (e.key !== "Enter" || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return true;
       if (e.type === "keydown") {
         e.preventDefault();
@@ -142,8 +171,26 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
     const resize = term.onResize(({ cols, rows }) => api.terminalResize(pty, cols, rows).catch(() => {}));
     // Start the shell once listening, so its first prompt is not lost; close it if unmounted meanwhile.
     let disposed = false;
-    Promise.all([unData, unExit])
-      .then(() => api.terminalOpen(pty, cwd, term.cols, term.rows, command))
+    const start = attach
+      ? () => api.terminalSnapshot(pty).then((snap) => {
+          term.write(snap.data);
+          shown = snap.seq;
+          for (const d of early) if (d.seq > shown) term.write(d.data);
+          early = [];
+          if (snap.info.status) {
+            status = snap.info.status;
+            onStatusRef.current(status);
+          }
+          if (snap.info.title) onTitleRef.current(snap.info.title);
+          if (snap.info.exited) {
+            setExited(true);
+            onExitRef.current();
+          }
+          return api.terminalResize(pty, term.cols, term.rows);
+        })
+      : () => api.terminalOpen(pty, cwd, term.cols, term.rows, command);
+    Promise.all([unData, unExit, unStatus])
+      .then(start)
       .then(() => {
         if (disposed) api.terminalClose(pty);
       })
@@ -168,12 +215,14 @@ function TerminalPane({ id, cwd, command, active, multi, focused, style, onTitle
       title.dispose();
       unData.then((f) => f());
       unExit.then((f) => f());
+      unStatus.then((f) => f());
+      onStatusRef.current(null);
       api.terminalClose(pty);
       rendererRef.current();
       rendererRef.current = () => {};
       term.dispose();
     };
-  }, [id, cwd, command]);
+  }, [id, cwd, command, attach]);
 
   // Settings edited while the terminal is open.
   const settings = useSettings();
@@ -271,14 +320,27 @@ export type PaneRequest = { id: string; action: PaneAction; handled?: boolean };
 export const PANE_EVENT = "marq:terminal-pane";
 
 /** A tab of terminals, split like tmux: each pane has its own shell, which lives as long as the pane. */
-export function TerminalView({ id, cwd, command, active, onTitle }: {
-  id: string; cwd: string; command?: string; active: boolean; onTitle: (title: string) => void;
+export function TerminalView({ id, cwd, command, attach, active, onTitle, onStatus }: {
+  id: string; cwd: string; command?: string;
+  /** A running terminal to show in the first pane instead of a new shell. */
+  attach?: string;
+  active: boolean; onTitle: (title: string) => void;
+  /** The most urgent of what the panes' programs report, null when nothing. */
+  onStatus?: (status: TermRecord | null) => void;
 }) {
   const [tree, setTree] = useState<Node>({ k: "leaf", id: "p0" });
   const [focus, setFocus] = useState("p0");
   const [zoomed, setZoomed] = useState(false);
   const counter = useRef(0);
   const box = useRef<HTMLDivElement>(null);
+  const [statuses, setStatuses] = useState<Record<string, TermRecord | null>>({});
+  const top = mostUrgent(Object.values(statuses));
+  const onStatusRef = useRef(onStatus);
+  useLayoutEffect(() => {
+    onStatusRef.current = onStatus;
+  });
+  const topKey = top ? JSON.stringify(top) : "";
+  useEffect(() => onStatusRef.current?.(topKey ? JSON.parse(topKey) : null), [topKey]);
   const settings = useSettings();
 
   const leaves: { id: string; r: Rect }[] = [];
@@ -352,6 +414,8 @@ export function TerminalView({ id, cwd, command, active, onTitle }: {
         const hidden = zoomed && l.id !== focus;
         return (
           <TerminalPane key={l.id} id={`${id}.${l.id}`} cwd={cwd} command={l.id === "p0" ? command : undefined}
+            attach={l.id === "p0" ? attach : undefined}
+            onStatus={(st) => setStatuses((prev) => (prev[l.id] === st ? prev : { ...prev, [l.id]: st }))}
             active={active && l.id === focus} multi={multi} focused={l.id === focus}
             style={hidden ? { display: "none" } : pct(zoomed ? FULL : l.r)}
             onTitle={(t) => l.id === focus && onTitle(t)}
