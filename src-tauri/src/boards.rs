@@ -213,8 +213,35 @@ fn edit<T>(path: &Path, f: impl FnOnce(&mut Board) -> Result<T>) -> Result<T> {
     let _lock = LOCK.lock().unwrap();
     let mut b = read(path)?;
     let out = f(&mut b)?;
-    std::fs::write(path, render(&b))?;
+    write(path, &b)?;
     Ok(out)
+}
+
+/// The lists, card ids and note counts: what a save must keep. Text may be tidied (spaces trimmed,
+/// `#labels` and `— @owner` read out of a title), but nothing may appear or vanish.
+fn shape(b: &Board) -> Vec<(&str, Vec<(&str, usize)>)> {
+    b.lists.iter().map(|l| (l.name.as_str(), l.cards.iter().map(|c| (c.id.as_str(), c.notes.len())).collect())).collect()
+}
+
+/// Renders the board and writes it only if it reads back as the same board. A parse that does not
+/// match render would otherwise change the file on every save; refusing the save keeps the board as
+/// it was, so one bad card cannot grow it until it no longer opens.
+fn write(path: &Path, b: &Board) -> Result<()> {
+    let text = render(b);
+    let back = parse(&text)?;
+    if shape(&back) != shape(b) {
+        let cards = || back.lists.iter().flat_map(|l| &l.cards);
+        let card = b.lists.iter().flat_map(|l| &l.cards).find(|c| cards().find(|d| d.id == c.id).is_none_or(|d| d.notes.len() != c.notes.len()));
+        return Err(Error::Other(match card {
+            Some(c) => format!("not saved: card {} would not read back as written; check its title and notes", c.id),
+            None => "not saved: the board would not read back as written".into(),
+        }));
+    }
+    // Written beside it and renamed, so a failed write never leaves half a board.
+    let tmp = path.with_extension("md.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 pub fn read(path: &Path) -> Result<Board> {
@@ -251,7 +278,7 @@ pub fn create(vault: &Path, name: &str, lists: &[String]) -> Result<PathBuf> {
             names.into_iter().filter(|n| seen.insert(n.to_lowercase())).map(|n| List { name: n.to_string(), cards: vec![] }).collect()
         },
     };
-    std::fs::write(&path, render(&b))?;
+    write(&path, &b)?;
     Ok(path)
 }
 
@@ -491,6 +518,28 @@ mod tests {
         let b = parse(text).unwrap();
         assert_eq!(b.lists[0].cards[0].notes, ["1) one 2) two", "- dash"]);
         assert_eq!(parse(&render(&b)).unwrap().lists, b.lists);
+    }
+
+    #[test]
+    fn a_save_that_would_not_read_back_is_refused() {
+        let dir = std::env::temp_dir().join(format!("marq-board-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.md");
+        std::fs::write(&path, "## Todo\n\n- [ ] **T1** a\n").unwrap();
+        // `---` under an item is a rule, not a note: it would be lost on the next read.
+        let e = update(&path, "T1", Change { note: Some("---".into()), ..Default::default() }).unwrap_err();
+        assert!(e.to_string().contains("T1"), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "## Todo\n\n- [ ] **T1** a\n");
+        // Notes that look like lists are kept, and saving again changes nothing.
+        for n in ["1) one 2) two", "- - dash", "* star", "+ plus", "1. one", "# h", "> q", "[ ] box"] {
+            update(&path, "T1", Change { note: Some(n.into()), ..Default::default() }).unwrap();
+        }
+        let once = std::fs::read_to_string(&path).unwrap();
+        add(&path, "b", None, None, None).unwrap();
+        remove(&path, "T2").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), once);
+        assert_eq!(read(&path).unwrap().lists[0].cards[0].notes.len(), 8);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
