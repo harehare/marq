@@ -1546,6 +1546,12 @@ async fn environment_status(vault: String, project: String) -> Result<Option<env
     blocking(move || Ok(environment::status(Path::new(&vault), &project))).await
 }
 
+/// An environment note's ports, variables and resources, for the form editor.
+#[tauri::command]
+async fn environment_form(text: String) -> Result<serde_json::Value> {
+    blocking(move || Ok(environment::form(&text))).await
+}
+
 /// Trusts the variables in a repository's environment file as they are now.
 #[tauri::command]
 async fn trust_environment(project: String) -> Result<()> {
@@ -2004,6 +2010,7 @@ pub fn run() {
             list_approvals,
             list_agents,
             environment_status,
+            environment_form,
             create_environment_note,
             create_environment_file,
             trust_environment,

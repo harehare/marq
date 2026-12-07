@@ -235,6 +235,24 @@ pub fn parse(text: &str, source: &str, trusted: bool) -> Environment {
     Environment { source: source.into(), ports, vars: fm.map(vars_of).unwrap_or_default(), resources, setup: fm.map(setup_of).unwrap_or_default(), copy, verify, ask: rules_of(text, "ask"), deny: rules_of(text, "deny"), invalid, trusted, from_repo: false, body }
 }
 
+/// What the form editor shows: the note's ports, variables and resources as written, or why its frontmatter cannot be read.
+pub fn form(text: &str) -> serde_json::Value {
+    let (fm, _) = vault::split_frontmatter(text);
+    if let Some(fm) = fm {
+        if let Err(e) = yaml_rust2::YamlLoader::load_from_str(fm) {
+            return serde_json::json!({"ports": [], "vars": [], "resources": [], "invalid": [], "parse_error": e.to_string()});
+        }
+    }
+    let ports: Vec<String> = vault::fm_list(text, "ports").into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+    let vars = fm.map(vars_of).unwrap_or_default();
+    let (resources, invalid) = fm.map(resources_of).unwrap_or_default();
+    let resources: Vec<_> = resources
+        .into_iter()
+        .map(|r| serde_json::json!({"name": r.name, "create": r.create, "drop": r.drop, "env": r.env}))
+        .collect();
+    serde_json::json!({"ports": ports, "vars": vars, "resources": resources, "invalid": invalid, "parse_error": null})
+}
+
 /// Where the variables the user trusted are remembered.
 fn trust_file() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".marq/trusted-environments.json")
