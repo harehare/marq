@@ -18,8 +18,8 @@ import { CommentDialog } from "./CommentDialog";
 import { addComment, ALL_COMMENTS_REQUEST, commentRequest, findComments, hasMention, markSent, removeComment, subjectOf } from "./comments";
 import { SelectionPopover } from "./SelectionPopover";
 import type { Excerpt } from "./SendToSessionDialog";
-import { EditorState, type Extension } from "@codemirror/state";
-import { vim, Vim } from "@replit/codemirror-vim";
+import { EditorState, Prec, type Extension } from "@codemirror/state";
+import { vim, Vim, getCM } from "@replit/codemirror-vim";
 import { NoteLinksPanel } from "./NoteLinks";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { wikiCompletion } from "./wikilinks";
@@ -36,7 +36,20 @@ const MARKDOWN = markdown({ codeLanguages: [mqDescription, ...languages] });
 const EXTENSIONS = [MARKDOWN, editorHighlight, wikiCompletions];
 const PLAIN_EXTENSIONS = [editorHighlight];
 // `[editor] vim`: Vim keys with a mode line. `marq-vim` lets the app leave ⌃-keys to Vim while it is focused.
-const VIM = [vim({ status: true }), EditorView.editorAttributes.of({ class: "marq-vim" })];
+// Vim swallows ⌘V while text is selected in Visual mode, so the browser never pastes; paste over the selection here instead.
+const visualPaste = EditorView.domEventHandlers({
+  keydown(e, view) {
+    if (!(e.metaKey && !e.ctrlKey && !e.altKey && e.key === "v")) return false;
+    const cm = getCM(view);
+    if (!cm?.state.vim?.visualMode) return false;
+    navigator.clipboard.readText().then((text) => {
+      view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
+      Vim.exitVisualMode(cm as never);
+    }).catch(() => {});
+    return true;
+  },
+});
+const VIM = [Prec.highest(visualPaste), vim({ status: true }), EditorView.editorAttributes.of({ class: "marq-vim" })];
 // `[editor] wrap` (on by default): long lines wrap to the editor's width; off, they scroll sideways.
 const WRAP = [EditorView.lineWrapping];
 const NO_WRAP: Extension[] = [];
