@@ -1875,6 +1875,16 @@ export default function App() {
     const of = ids.map((id) => sessions.find((x) => x.id === id)?.status);
     return ["waiting", "running", "error"].find((st) => of.includes(st)) ?? (ids.some((id) => unread.has(id)) ? "unread" : undefined);
   };
+  /** The project a tab works in: a session's repository or directory, a terminal's directory. Notes and the like have none. */
+  const tabProject = (t: Tab): string | null => {
+    if (t.kind === "terminal") return t.cwd.split("/").filter(Boolean).pop() ?? null;
+    const id = t.kind === "session" ? t.id : t.kind === "compare" ? t.ids[0] : null;
+    const s = id ? sessions.find((x) => x.id === id) : undefined;
+    return s ? projectName(s) : null;
+  };
+  // Colours tell projects apart only when the open tabs come from more than one.
+  const manyProjects = new Set(tabs.map(tabProject).filter(Boolean)).size > 1;
+  const projectHue = (name: string) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const STATUS_LABEL: Record<string, string> = { waiting: "Needs you", running: "Running", error: "Stopped with an error", unread: "New output" };
 
   const tabIcon = (t: Tab) => t.kind === "session" ? MessageSquare : t.kind === "compare" ? GitCompare : t.kind === "query" ? Braces
@@ -1890,9 +1900,12 @@ export default function App() {
   const tabEl = (t: Tab) => {
     const status = tabStatus(t);
     const Icon = tabIcon(t);
+    const project = manyProjects ? tabProject(t) : null;
     return (
-    <div key={t.key} data-key={t.key} className={`tab ${t.key === active ? "on" : ""} ${t.key === split?.other ? "side" : ""} ${t.pinned ? "pinned" : ""} ${t.key === dragTab ? "dragging" : ""} ${status ? `is-${status}` : ""}`}
-      title={status ? `${t.title} — ${STATUS_LABEL[status]}${t.kind === "terminal" && termStatus[t.key]?.msg ? `: ${termStatus[t.key].msg}` : ""}` : t.title}
+    <div key={t.key} data-key={t.key} data-project={project ?? undefined}
+      style={project ? { "--project": `hsl(${projectHue(project)} 55% 55%)` } as React.CSSProperties : undefined}
+      className={`${project ? "has-project " : ""}tab ${t.key === active ? "on" : ""} ${t.key === split?.other ? "side" : ""} ${t.pinned ? "pinned" : ""} ${t.key === dragTab ? "dragging" : ""} ${status ? `is-${status}` : ""}`}
+      title={project ? `${project} · ${t.title}${status ? ` — ${STATUS_LABEL[status]}` : ""}` : status ? `${t.title} — ${STATUS_LABEL[status]}${t.kind === "terminal" && termStatus[t.key]?.msg ? `: ${termStatus[t.key].msg}` : ""}` : t.title}
       onClick={(e) => (e.altKey ? openToSide(t.key) : setActive(t.key))}
       draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragTab(t.key); }}
       onDragEnter={() => dragTab && moveTab(dragTab, t.key)}

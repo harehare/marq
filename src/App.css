@@ -1523,6 +1523,9 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .tab:hover { color: var(--fg); }
 .tab.on { background: var(--bg); border-color: var(--border); color: var(--fg-strong); }
 .tab.dragging { opacity: 0.5; }
+/* A tab of a session or terminal is marked with its project's colour when the open tabs span several projects. */
+.tab.has-project { box-shadow: inset 0 -2px 0 var(--project); }
+.tabs-side .tab.has-project { box-shadow: inset 2px 0 0 var(--project); }
 /* Each kind of tab has its own tint, so tabs can be told apart at a glance. */
 .tab-icon {
   position: relative; display: grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 5px;
