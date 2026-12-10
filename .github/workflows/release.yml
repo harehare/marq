@@ -48,7 +48,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: oven-sh/setup-bun@v2.2.0
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          cache: false
+          rustflags: ""
       - uses: swatinem/rust-cache@v2.9.3
         with:
           workspaces: src-tauri

@@ -36,9 +36,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           components: clippy
+          cache: false
+          rustflags: ""
       - uses: swatinem/rust-cache@v2.9.3
         with:
           workspaces: src-tauri
