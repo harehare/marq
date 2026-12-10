@@ -238,10 +238,10 @@ pub fn parse(text: &str, source: &str, trusted: bool) -> Environment {
 /// What the form editor shows: the note's ports, variables and resources as written, or why its frontmatter cannot be read.
 pub fn form(text: &str) -> serde_json::Value {
     let (fm, _) = vault::split_frontmatter(text);
-    if let Some(fm) = fm {
-        if let Err(e) = yaml_rust2::YamlLoader::load_from_str(fm) {
-            return serde_json::json!({"ports": [], "vars": [], "resources": [], "invalid": [], "parse_error": e.to_string()});
-        }
+    if let Some(fm) = fm
+        && let Err(e) = yaml_rust2::YamlLoader::load_from_str(fm)
+    {
+        return serde_json::json!({"ports": [], "vars": [], "resources": [], "invalid": [], "parse_error": e.to_string()});
     }
     let ports: Vec<String> = vault::fm_list(text, "ports").into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
     let vars = fm.map(vars_of).unwrap_or_default();

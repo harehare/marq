@@ -75,7 +75,7 @@ struct Tally {
 }
 
 /// `requests`: (created, status, verified, card) of each request that names the loop.
-fn tally(requests: &mut Vec<(String, String, String, Option<String>)>, today: &str) -> Tally {
+fn tally(requests: &mut [(String, String, String, Option<String>)], today: &str) -> Tally {
     requests.sort_by(|a, b| b.0.cmp(&a.0));
     let mut t = Tally::default();
     let mut streak = true;

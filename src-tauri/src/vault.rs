@@ -294,8 +294,7 @@ pub fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
     let len = std::fs::metadata(path)?.len();
     if len > MAX_TEXT_BYTES {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::Other,
+        return Err(std::io::Error::other(
             format!("{} is too large to open ({} MB; the limit is {} MB)", path.display(), len / (1024 * 1024), MAX_TEXT_BYTES / (1024 * 1024)),
         ));
     }
@@ -410,6 +409,7 @@ pub fn fm_set(text: &str, key: &str, value: &str) -> String {
 /// Moves a file to the Trash. On macOS this uses NSFileManager: the crate's default asks Finder
 /// through osascript, which is slow and can wait on an automation permission prompt.
 pub fn move_to_trash(path: &Path) -> Result<()> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut ctx = trash::TrashContext::default();
     #[cfg(target_os = "macos")]
     {

@@ -232,6 +232,7 @@ pub fn terminal_shell() -> (Option<String>, Option<Vec<String>>) {
 }
 
 /// `[terminal] keep_running` (default true): terminals live in `marq --termd`, past the app.
+#[cfg(unix)]
 pub fn terminal_keep_running() -> bool {
     read().ok().and_then(|c| c.pointer("/terminal/keep_running").and_then(|v| v.as_bool())).unwrap_or(true)
 }

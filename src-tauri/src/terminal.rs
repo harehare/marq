@@ -1,14 +1,18 @@
 //! Terminals in tabs: a login shell on a PTY, streamed to xterm.js in the webview. The PTYs, their screens and
 //! what their programs report (OSC 7501) live in a `termcore::Host`; this is the app's side of it.
 
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(unix)]
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 
 use portable_pty::CommandBuilder;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
-use crate::error::{Error, Result};
+#[cfg(unix)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::termcore::{Event, Host, Info, Snapshot, Spec};
 use crate::{config, shell, vault};
 
@@ -63,6 +67,7 @@ impl Terminals {
     }
 
     /// Runs `local` on the app's own host, or sends `op` to termd and reads its answer as `T`.
+    #[cfg_attr(not(unix), allow(unused_variables))]
     fn run<T: DeserializeOwned>(&self, app: &AppHandle, op: Value, local: impl FnOnce(&Host) -> Result<T>) -> Result<T> {
         match self.backend(app) {
             #[cfg(unix)]

@@ -34,8 +34,8 @@ fn parse(line: &str) -> Option<(String, bool)> {
 fn mentions(text: &str) -> bool {
     let lower = text.to_lowercase();
     lower.match_indices("@marq").any(|(i, m)| {
-        let before = lower[..i].chars().next_back().map_or(true, char::is_whitespace);
-        let after = lower[i + m.len()..].chars().next().map_or(true, |c| !(c.is_alphanumeric() || c == '_'));
+        let before = lower[..i].chars().next_back().is_none_or(char::is_whitespace);
+        let after = lower[i + m.len()..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
         before && after
     })
 }
@@ -72,10 +72,10 @@ fn subject(lines: &[&str], at: usize) -> String {
 pub fn in_note(rel: &str, text: &str) -> Vec<Comment> {
     let lines: Vec<&str> = text.lines().collect();
     let mut start = 0;
-    if lines.first() == Some(&"---") {
-        if let Some(end) = lines.iter().skip(1).position(|l| *l == "---") {
-            start = end + 2;
-        }
+    if lines.first() == Some(&"---")
+        && let Some(end) = lines.iter().skip(1).position(|l| *l == "---")
+    {
+        start = end + 2;
     }
     let mut out = Vec::new();
     let mut fence: Option<(char, usize)> = None;
