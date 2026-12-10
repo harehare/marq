@@ -32,6 +32,8 @@ pub struct FileChange {
     pub status: String,
     pub additions: u32,
     pub deletions: u32,
+    /// Identifies the content on both sides, to tell whether the file changed since it was viewed.
+    pub hash: String,
 }
 
 #[derive(Debug, Serialize, Default)]
@@ -381,6 +383,12 @@ fn status_letter(d: Delta) -> &'static str {
     }
 }
 
+/// The blob id at `base` and the one of the file on disk (empty when there is none).
+fn content_hash(old: git2::Oid, path: &Path) -> String {
+    let new = git2::Oid::hash_file(git2::ObjectType::Blob, path).map(|id| id.to_string()).unwrap_or_default();
+    format!("{old}:{new}")
+}
+
 /// Committed and uncommitted changes since `base`, including untracked files.
 pub fn changes(wt: &Worktree) -> Result<Changes> {
     let dir = Path::new(&wt.path);
@@ -397,11 +405,12 @@ pub fn changes(wt: &Worktree) -> Result<Changes> {
             Some(p) => p.line_stats().map(|(_, a, d)| (a as u32, d as u32))?,
             None => (0, 0),
         };
-        files.push(FileChange { path: path.to_string_lossy().into_owned(), status: status_letter(delta.status()).into(), additions, deletions });
+        files.push(FileChange { path: path.to_string_lossy().into_owned(), status: status_letter(delta.status()).into(), additions, deletions, hash: content_hash(delta.old_file().id(), &dir.join(path)) });
     }
     for path in untracked(&repo)? {
         let additions = line_count(&dir.join(&path));
-        files.push(FileChange { path, status: "?".into(), additions, deletions: 0 });
+        let hash = content_hash(git2::Oid::ZERO_SHA1, &dir.join(&path));
+        files.push(FileChange { path, status: "?".into(), additions, deletions: 0, hash });
     }
 
     let head = repo.head()?.peel_to_commit()?.id();
@@ -688,6 +697,12 @@ mod tests {
         assert_eq!(c.files.len(), 2);
         assert_eq!((c.additions, c.deletions), (4, 1));
         assert!(c.dirty);
+        // A rewrite with the same line counts still changes the file's hash.
+        std::fs::write(wt_path.join("new.txt"), "x\nz\n").unwrap();
+        let again = changes(&wt).unwrap();
+        assert_eq!(again.files[0].hash, c.files[0].hash);
+        assert_ne!(again.files[1].hash, c.files[1].hash);
+        std::fs::write(wt_path.join("new.txt"), "x\ny\n").unwrap();
         assert!(file_diff(&wt, "a.txt", false).unwrap().contains("+three"));
         assert!(file_diff(&wt, "new.txt", false).unwrap().contains("+y"));
 

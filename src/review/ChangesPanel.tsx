@@ -44,6 +44,17 @@ function reviewMessage(comments: DiffComment[], where?: string) {
 
 const reviewKey = (sessionId: string, repo?: string) => `marq.review.${sessionId}${repo ? `:${repo}` : ""}`;
 
+const viewedKey = (sessionId: string, repo?: string) => `marq.viewed.${sessionId}${repo ? `:${repo}` : ""}`;
+
+/** The files marked as viewed: path to the content hash seen. */
+function storedViewed(key: string): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
 type Action = "commit" | "push" | "pr" | "remove" | "rename";
 
 const STATUS_LABEL: Record<string, string> = { A: "added", M: "modified", D: "deleted", R: "renamed", "?": "new" };
@@ -89,6 +100,7 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
     } catch {}
   }, [comments, sessionId]);
   const [sendingReview, setSendingReview] = useState(false);
+  const [viewed, setViewed] = useState(() => storedViewed(viewedKey(sessionId, repo)));
   // Local copy, since renaming the branch changes it without reloading the session.
   const [worktree, setWorktree] = useState(initial);
   const [editingBranch, setEditingBranch] = useState<string | null>(null);
@@ -178,6 +190,18 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
     }
     const diff = await api.sessionFileDiff(vault, sessionId, file, repo, ignoreWs);
     setOpen((o) => ({ ...o, [file]: diff }));
+  };
+
+  const setFileViewed = (f: FileChange, on: boolean) => {
+    const next = { ...viewed };
+    if (on) {
+      next[f.path] = f.hash;
+      setOpen((o) => ({ ...o, [f.path]: null }));
+    } else delete next[f.path];
+    setViewed(next);
+    try {
+      localStorage.setItem(viewedKey(sessionId, repo), JSON.stringify(next));
+    } catch {}
   };
 
   const act = async (kind: Action, label: string, fn: () => Promise<{ text: string; url?: string }>) => {
@@ -275,7 +299,7 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
 
   /** One changed file: its row, and its diff when open. In the tree it shows only its name, indented under its folder. */
   const fileEl = (f: FileChange, depth: number) => (
-    <div key={f.path} className={`file ${isOpen(f.path) ? "open" : ""}`}>
+    <div key={f.path} className={`file ${isOpen(f.path) ? "open" : ""} ${viewed[f.path] === f.hash ? "viewed" : ""}`}>
       <div className="file-row">
         <button className="file-head" style={tree ? { paddingLeft: 8 + depth * 12 } : undefined} onClick={() => toggle(f.path)} title={f.path}>
           <ChevronRight size={12} className="chev" />
@@ -284,11 +308,14 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
           {comments.some((c) => c.file === f.path) && (
             <span className="file-comments"><MessageSquareText size={11} /> {comments.filter((c) => c.file === f.path).length}</span>
           )}
+          {viewed[f.path] !== undefined && viewed[f.path] !== f.hash && <span className="file-stale">changed</span>}
           <span className="diffstat small"><span className="add">+{f.additions}</span> <span className="del">−{f.deletions}</span></span>
         </button>
         <button className="icon file-compose" title="Put this file's diff into the message box" onClick={() => composeDiff([f.path])}>
           <TextCursorInput size={12} />
         </button>
+        <input type="checkbox" className="file-viewed" title="Viewed" aria-label={`Viewed ${f.path}`}
+          checked={viewed[f.path] === f.hash} onChange={(e) => setFileViewed(f, e.target.checked)} />
       </div>
       {isOpen(f.path) && (
         <DiffView file={f.path} diff={open[f.path]!} comments={comments.filter((c) => c.file === f.path)}
@@ -371,6 +398,9 @@ function ChangesPanelView({ vault, sessionId, worktree: initial, title, running,
           )}
           {checkout ? <span className="muted">uncommitted</span> : <span className="muted">← {worktree.base_branch}</span>}
         </div>
+        {!!changes?.files.length && (
+          <span className="muted small">{changes.files.filter((f) => viewed[f.path] === f.hash).length}/{changes.files.length} viewed</span>
+        )}
         <div className="diffstat">
           <span className="add">+{changes?.additions ?? 0}</span> <span className="del">−{changes?.deletions ?? 0}</span>
         </div>

@@ -2034,6 +2034,9 @@ button.icon.danger { color: var(--err); }
 .file-row .file-head { flex: 1; min-width: 0; }
 .file-compose { margin-right: 6px; opacity: 0; }
 .file-row:hover .file-compose { opacity: 1; }
+.file-viewed { flex: none; margin: 0 8px 0 0; }
+.file.viewed .file-head { opacity: 0.5; }
+.file-stale { font-size: 11px; color: var(--accent); }
 .file-comments { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--accent); }
 .diff-add {
   width: 18px; flex: none; padding: 0; border: none; background: transparent; color: var(--accent);

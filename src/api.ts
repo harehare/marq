@@ -132,7 +132,7 @@ export type SessionInfo = {
   agent?: string | null;
 };
 export type Worktree = { repo: string; path: string; branch: string; base: string; base_branch: string };
-type FileChange = { path: string; status: string; additions: number; deletions: number };
+type FileChange = { path: string; status: string; additions: number; deletions: number; hash: string };
 /** What pushing one repository's current branch would send. */
 export type PushPlan = {
   repo: string;
