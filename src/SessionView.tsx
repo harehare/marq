@@ -503,6 +503,9 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
   // Sessions on the same branch or from the same note: the ones whose work can collide with this one's.
   // A session that is only at work in the same repository is left out, or the row would rarely be empty.
   const [related, setRelated] = useState<RelatedSession[]>([]);
+  // The session that started this one with spawn_session, and those this one started.
+  const parent = info?.spawned_by ? others.find((x) => x.id === info.spawned_by) : undefined;
+  const children = others.filter((x) => x.spawned_by === sessionId);
   const loadInfo = () => api.listSessions(vault).then((l) => {
     setInfo(l.find((x) => x.id === sessionId) ?? null);
     setOthers(l.filter((x) => x.id !== sessionId));
@@ -808,6 +811,11 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
           <div className="session-meta">
             <span className={`pill status-${status}`}>{status}</span>
             {info && !info.verifies && <VerifyBadge state={info.verification} />}
+            {parent && (
+              <button className="pill" title={`Started by ${parent.title}. Open it.`} onClick={() => onOpenSession(parent.id, parent.title)}>
+                ↳ {parent.title}
+              </button>
+            )}
             {schedule && (
               <button className="pill" title={`Started by ${schedule}`} onClick={() => onOpenOrigin(`${vault}/${schedule}`, 0)}>
                 <CalendarClock size={11} /> {schedule.replace(/^schedules\//, "").replace(/\.md$/, "")}
@@ -897,6 +905,18 @@ export function SessionView({ vault, sessionId, onOpenOrigin, onOpenSession, onS
                 <input type="checkbox" checked={target.reply} onChange={(e) => setTarget({ ...target, reply: e.target.checked })} /> answer comes back here
               </label>
               <button className="icon" title="Send to this session instead (Backspace in an empty message)" onClick={() => setTarget(null)}><X size={12} /></button>
+            </div>
+          )}
+          {!target && children.length > 0 && (
+            <div className="composer-related small">
+              <span className="muted">Started</span>
+              {children.slice(0, 6).map((c) => (
+                <button key={c.id} className="related-chip" title="Open that session" onClick={() => onOpenSession(c.id, c.title)}>
+                  <span className={`dot status-${c.status}`} />
+                  <span className="ellipsis">{c.title}</span>
+                  <span className="muted ellipsis">{c.status}</span>
+                </button>
+              ))}
             </div>
           )}
           {!target && related.length > 0 && (

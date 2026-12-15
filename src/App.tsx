@@ -1020,14 +1020,32 @@ export default function App() {
     return st && (st.state === "working" || st.state === "blocked") ? [{ t, st }] : [];
   }).sort((a, b) => Number(b.st.state === "blocked") - Number(a.st.state === "blocked"));
   // Active sessions under their project, the one with something waiting for you first.
+  // A session started by another one that is still at work in the same project goes under it.
   const activeByProject = useMemo(() => {
     const by = new Map<string, SessionInfo[]>();
     for (const s of activeSessions) {
       const name = projectName(s);
       by.set(name, [...(by.get(name) ?? []), s]);
     }
-    return [...by.entries()];
+    return [...by.entries()].map(([name, list]) => {
+      const here = new Set(list.map((s) => s.id));
+      const kids = new Map<string, SessionInfo[]>();
+      const roots: SessionInfo[] = [];
+      for (const s of list) {
+        if (s.spawned_by && here.has(s.spawned_by)) kids.set(s.spawned_by, [...(kids.get(s.spawned_by) ?? []), s]);
+        else roots.push(s);
+      }
+      const rows: { s: SessionInfo; depth: number }[] = [];
+      const walk = (s: SessionInfo, depth: number) => {
+        rows.push({ s, depth });
+        (kids.get(s.id) ?? []).forEach((c) => walk(c, depth + 1));
+      };
+      roots.forEach((s) => walk(s, 0));
+      return [name, rows] as const;
+    });
   }, [activeSessions]);
+  // The title of the session that started `s`, when it is not the row above it.
+  const parentTitle = (s: SessionInfo) => (s.spawned_by ? sessions.find((x) => x.id === s.spawned_by)?.title ?? null : null);
   const recentHeight = usePaneSize("recent", 180, 60, 600);
   const recentRef = useRef<HTMLDivElement>(null);
   const [recentOpen, setRecentOpen] = useSectionOpen("Recent");
@@ -2110,15 +2128,17 @@ export default function App() {
             )}
             {activeByProject.map(([project, list]) => (
               <div key={project} className="active-group">
-                <div className="active-project" title={list[0].worktree?.repo ?? list[0].cwd}><FolderGit2 size={11} /> {project}</div>
-                {list.map((s) => (
-                  <a key={s.id} className={`active-row ${s.status} ${current?.kind === "session" && current.id === s.id ? "on" : ""} ${unread.has(s.id) ? "unread" : ""}`}
+                <div className="active-project" title={list[0].s.worktree?.repo ?? list[0].s.cwd}><FolderGit2 size={11} /> {project}</div>
+                {list.map(({ s, depth }) => (
+                  <a key={s.id} className={`active-row ${s.status} ${depth ? "child" : ""} ${current?.kind === "session" && current.id === s.id ? "on" : ""} ${unread.has(s.id) ? "unread" : ""}`}
+                    style={depth ? { marginLeft: depth * 14 } : undefined}
                     onClick={() => openSession(s.id, s.title)} onContextMenu={(e) => sessionMenu(e, s)}
                     title={[s.title, s.worktree?.branch, s.started.slice(0, 16).replace("T", " ")].filter(Boolean).join("\n")}>
                     <span className={`dot ${s.status}`} />
                     <span className="active-body">
                       <span className="active-title">
                         <span className="ellipsis">{s.title}</span>
+                        {!depth && parentTitle(s) && <span className="row-parent ellipsis" title={`Started by ${parentTitle(s)}`}>↳ {parentTitle(s)}</span>}
                         {s.status === "waiting" && <span className="row-badge waiting">needs you</span>}
                       </span>
                       <span className="active-meta">
@@ -2155,6 +2175,7 @@ export default function App() {
                       ) : (
                         <span className="ellipsis">{s.started.slice(5, 16).replace("T", " ")}</span>
                       )}
+                      {parentTitle(s) && <span className="row-parent ellipsis" title={`Started by ${parentTitle(s)}`}>↳ {parentTitle(s)}</span>}
                       {!s.verifies && <VerifyBadge state={s.verification} />}
                       {s.review === "pr" && <span className="row-badge pr" title={s.pr_url ?? ""}><GitPullRequest size={10} /> PR</span>}
                       {s.review === "done" && <span className="row-badge done"><CircleCheck size={10} /> done</span>}

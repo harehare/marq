@@ -33,16 +33,9 @@ fn children() -> &'static Mutex<HashMap<String, Vec<String>>> {
     CHILDREN.get_or_init(Default::default)
 }
 
-/// Whether `meta` is a child: its request note says who started it.
-fn is_child(vault: &Path, meta: &SessionMeta) -> bool {
-    session::find_origin(vault, meta)
-        .and_then(|p| crate::vault::read_text(p).ok())
-        .is_some_and(|t| vault::fm_get(&t, "spawned_by").is_some())
-}
-
 /// Refuses when `parent` may not start another child.
-fn check_limits(app: &AppHandle, vault: &Path, parent: &SessionMeta) -> Result<()> {
-    if is_child(vault, parent) {
+fn check_limits(app: &AppHandle, parent: &SessionMeta) -> Result<()> {
+    if parent.spawned_by.is_some() {
         return Err(Error::Other("a session started by another session cannot start sessions of its own".into()));
     }
     let runner = app.state::<Runner>();
@@ -69,7 +62,7 @@ pub fn spawn(app: &AppHandle, vault: &Path, parent: &str, p: &Value) -> Result<V
     let text = |k: &str| p[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let prompt = text("prompt").ok_or_else(|| Error::Other("prompt is required".into()))?;
     let meta = session::meta(vault, parent)?;
-    check_limits(app, vault, &meta)?;
+    check_limits(app, &meta)?;
 
     let task = NewTask {
         title: text("title").unwrap_or_else(|| title_of(&prompt)),

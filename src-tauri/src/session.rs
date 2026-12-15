@@ -50,6 +50,9 @@ pub struct SessionMeta {
     /// Set on an acceptance check: the session whose work it checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verifies: Option<String>,
+    /// Set on a session another session started with `spawn_session`: the session that started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawned_by: Option<String>,
     /// The request's phase this session works on, for a request with `phases:`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,

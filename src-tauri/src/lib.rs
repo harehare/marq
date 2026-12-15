@@ -375,6 +375,7 @@ fn start_from_note(app: AppHandle, vault: &str, path: &str, line: usize, opts: R
         sandbox,
         verify,
         verifies: None,
+        spawned_by: vault::fm_get(&text, "spawned_by").filter(|s| !s.trim().is_empty()),
         phase,
         dirs,
         workspace: ws.workspace,

@@ -122,6 +122,8 @@ export type SessionInfo = {
   card?: string | null;
   /** Set on a check or review session: the session it checks. */
   verifies?: string | null;
+  /** Set on a session another session started: the session that started it. */
+  spawned_by?: string | null;
   /** How full the context was at the end of the latest turn, 0 to 1, when the agent reports it. */
   context?: number | null;
   /** A Claude alias or `ollama:<name>`; empty for the default. */
