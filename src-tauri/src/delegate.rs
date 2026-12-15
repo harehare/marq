@@ -89,7 +89,11 @@ pub fn spawn(app: &AppHandle, vault: &Path, parent: &str, p: &Value) -> Result<V
     children().lock().unwrap().entry(parent.to_string()).or_default().push(child.clone());
     let _ = app.emit("sessions://changed", &child);
 
-    if p["wait"].as_bool().unwrap_or(true) {
+    let wait = p["wait"].as_bool().unwrap_or(true);
+    // Both sessions show a link to the other from the start. A parent that waits is not sent a
+    // reply unless it gives up waiting.
+    link(app, vault, parent, &child, !wait, true)?;
+    if wait {
         let secs = p["timeout_secs"].as_u64().unwrap_or(DEFAULT_WAIT_SECS).clamp(1, MAX_WAIT_SECS);
         let until = Instant::now() + Duration::from_secs(secs);
         loop {
@@ -102,8 +106,8 @@ pub fn spawn(app: &AppHandle, vault: &Path, parent: &str, p: &Value) -> Result<V
             }
             std::thread::sleep(Duration::from_millis(500));
         }
+        link(app, vault, parent, &child, true, false)?;
     }
-    ask_reply(app, vault, parent, &child)?;
     Ok(json!({"session_id": child, "status": "running",
         "note": "It is still working. Its answer will arrive as a new message when it finishes; do not wait or poll for it. read_session shows where it is."}))
 }
@@ -120,19 +124,25 @@ fn outcome(vault: &Path, child: &str, events: &[Value]) -> Result<Value> {
     }))
 }
 
-/// Has the child's first answer sent to `parent` when it is done (or now, if it already is).
-fn ask_reply(app: &AppHandle, vault: &Path, parent: &str, child: &str) -> Result<()> {
+/// Logs the link between the two sessions so each can open the other. With `reply` the child's
+/// first answer is also sent to the parent when it is done (or now, if it already is). `rows` false
+/// writes only that request, for a child whose link rows are already shown.
+fn link(app: &AppHandle, vault: &Path, parent: &str, child: &str, reply: bool, rows: bool) -> Result<()> {
     let sender = session::meta(vault, parent)?;
     let meta = session::meta(vault, child)?;
     let (id, at) = (vault::new_id(), vault::now());
-    let message = json!({"type": "marq_message", "id": id, "from": parent, "title": sender.title, "reply": true, "first": true, "by": "session", "at": at});
-    let sent = json!({"type": "marq_sent", "id": id, "to": child, "title": meta.title, "reply": true, "by": "session", "at": at});
-    for (session, line) in [(child, message), (parent, sent)] {
+    let message = json!({"type": "marq_message", "id": id, "from": parent, "title": sender.title, "reply": reply, "first": reply, "quiet": !rows, "by": "session", "at": at});
+    let sent = json!({"type": "marq_sent", "id": id, "to": child, "title": meta.title, "reply": reply, "by": "session", "at": at});
+    let lines = if rows { vec![(child, message), (parent, sent)] } else { vec![(child, message)] };
+    for (session, line) in lines {
         session::append(&session::raw_path(vault, session), &line)?;
         let _ = app.emit("session://event", json!({"session_id": session, "event": line}));
     }
-    // The child may have finished while this was written; the reply is delivered once either way.
-    relay::on_turn_end(app, vault, child)
+    if reply {
+        // The child may have finished while this was written; the reply is delivered once either way.
+        relay::on_turn_end(app, vault, child)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

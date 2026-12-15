@@ -112,7 +112,7 @@ function toItems(events: SessionEvent[]): Item[] {
       written = [];
     } else if (e.type === "marq_doc") {
       items.push({ kind: "doc", path: e.path, title: e.title, created: e.created !== false });
-    } else if (e.type === "marq_message") {
+    } else if (e.type === "marq_message" && !e.quiet) {
       items.push({ kind: "relay", dir: e.by === "reply" ? "reply" : "in", session: e.from, title: e.title, reply: !!e.reply, by: e.by });
     } else if (e.type === "marq_sent") {
       items.push({ kind: "relay", dir: "out", session: e.to, title: e.title, reply: !!e.reply, by: e.by });
