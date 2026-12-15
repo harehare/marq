@@ -168,12 +168,23 @@ export function vaultServer(sessionId: string) {
           "answer comes back to you as a new message when it finishes that turn; do not wait or poll for it. The user approves each send.",
         { session_id: z.string(), text: z.string(), reply: z.boolean().optional() },
         async (a) => text(await rpc("send_to_session", { ...a, session: sessionId }))),
+      tool("spawn_session",
+        "Start a new session on a sub-task and, by default, wait for its result (up to timeout_secs, default and at most 600). " +
+          "It works in its own git worktree and branch, so several can run side by side; give it everything it needs in the prompt, since it does not see this conversation. " +
+          "It returns the child's final reply, status and branch. If it is not done by then, or with wait false, it keeps working and its answer " +
+          "arrives as a new message when it finishes; do not poll for it. A session you start cannot start others, and you may have 3 at work at once. " +
+          "Use it for work that can be done apart from yours; for a question to a session that already exists use send_to_session. The user approves each one.",
+        { prompt: z.string(), title: z.string().optional(), project: z.string().optional().describe("Defaults to this session's project"),
+          worktree: z.boolean().optional().describe("false: work in the project itself (default true: a new worktree)"),
+          model: z.string().optional(), effort: z.string().optional(),
+          wait: z.boolean().optional(), timeout_secs: z.number().optional() },
+        async (a) => text(await rpc("spawn_session", { ...a, session: sessionId }))),
     ],
   });
 }
 
 // Pre-approved: they only read the vault and sessions, or write Marq's own files in the vault.
-// send_to_session is left out so each send goes through the approval card; so are term_open, term_send and
+// send_to_session and spawn_session are left out so each one goes through the approval card; so are term_open, term_send and
 // term_run, which run commands in the user's terminals. term_list and term_capture only read them.
 // move_note, trash_note and tag_note change the user's notes, so they ask too.
 export const VAULT_TOOLS = ["search_notes", "query_notes", "read_note", "list_comments", "note_links", "list_learnings", "write_knowledge", "write_doc", "append_learning", "set_tags", "set_progress", "set_followup", "list_followups", "cancel_followup", "list_sessions", "related_sessions", "search_sessions", "read_session",

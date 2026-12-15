@@ -71,9 +71,12 @@ fn due(events: &[Value]) -> Vec<(String, String, String)> {
         if replied.contains(&id) {
             continue;
         }
+        // A child started with spawn_session is asked after its first prompt: it answers its first turn.
+        let first = e["first"] == true;
         let count = |t: &str| events[..i].iter().filter(|x| x["type"] == t).count();
-        let queued = count("marq_user").saturating_sub(count("turn_end"));
-        if let Some(r) = events[i..].iter().filter(|x| x["type"] == "turn_end").nth(queued) {
+        let queued = if first { 0 } else { count("marq_user").saturating_sub(count("turn_end")) };
+        let after = if first { events } else { &events[i..] };
+        if let Some(r) = after.iter().filter(|x| x["type"] == "turn_end").nth(queued) {
             out.push((id.to_string(), from.to_string(), r["result"].as_str().unwrap_or("").to_string()));
         }
     }
@@ -122,6 +125,12 @@ mod tests {
         assert!(due(&ev).is_empty());
         let ev = [ev, vec![result("answer")]].concat();
         assert_eq!(due(&ev)[0].2, "answer");
+        // A child's first answer, whenever the message was logged.
+        let ask = json!({"type": "marq_message", "id": "m4", "from": "a", "reply": true, "first": true});
+        let ev = vec![user.clone(), ask.clone(), result("child")];
+        assert_eq!(due(&ev)[0].2, "child");
+        let ev = vec![user.clone(), result("child"), ask, user.clone(), result("later")];
+        assert_eq!(due(&ev)[0].2, "child");
         // No reply asked for.
         let ev = vec![json!({"type": "marq_message", "id": "m3", "from": "a", "reply": false}), user, result("x")];
         assert!(due(&ev).is_empty());

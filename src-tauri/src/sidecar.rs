@@ -17,6 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::agents;
+use crate::delegate;
 use crate::environment::{self, Environment};
 use crate::session::{self, SessionMeta};
 use crate::error::{Error, Result};
@@ -952,6 +953,7 @@ fn rpc(app: &AppHandle, vault: &Path, session: &str, method: &str, p: &Value) ->
                 "Sent."
             }))
         }
+        "spawn_session" => delegate::spawn(app, vault, session, p),
         "term_list" | "term_capture" | "term_open" | "term_send" | "term_run" => term_rpc(app, vault, session, method, p),
         _ => Err(Error::Other(format!("unknown method: {method}"))),
     }

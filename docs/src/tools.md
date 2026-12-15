@@ -29,6 +29,7 @@ Moving never overwrites, never leaves the vault, and refuses `sessions/` and dot
 | `search_sessions(text, project?, since?, limit?)` | no | Past sessions whose note mentions every word (glossary synonyms too, anywhere in the note), best matches first, each with its note path and three best lines. `project` is part of a directory or repository path, `since` a `YYYY-MM-DD` date; the [search filters](vault.md#search-filters) work in `text` too. Read a hit with `read_note` |
 | `read_session(session_id)` | no | Another session's status, first prompt and latest result |
 | `send_to_session(session_id, text, reply?)` | yes | Send a message to another session. Messages start with "Message from another Marq session". With `reply` (default true), the answer to it comes back as a new message when that session finishes the turn |
+| `spawn_session(prompt, title?, project?, worktree?, model?, effort?, wait?, timeout_secs?)` | yes | Start a new session on a sub-task, in its own worktree, and wait for its final reply (default and at most 600 s). Not done by then, or with `wait` false, its answer arrives as a new message when it finishes. A session started this way cannot start others, and one session has at most 3 of them working and 10 in all (until Marq restarts) |
 
 ## Terminals
 

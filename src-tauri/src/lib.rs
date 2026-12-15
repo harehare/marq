@@ -4,6 +4,7 @@ mod boards;
 mod comments;
 mod commands;
 mod config;
+mod delegate;
 mod environment;
 mod setup;
 mod error;
