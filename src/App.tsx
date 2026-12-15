@@ -11,7 +11,7 @@ import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { LucideIcon } from "lucide-react";
 import { VerifyBadge } from "./VerifyBadge";
-import { api, FileEntry, InboxEvent, Loop, Schedule, SessionInfo, type TermInfo, type TermRecord, type TermState } from "./api";
+import { api, FileEntry, InboxEvent, Loop, Schedule, SessionInfo, type TermInfo } from "./api";
 import { ScheduleDialog } from "./AutomationDialogs";
 import { setVaultFiles } from "./wikilinks";
 import { NoteEditor } from "./NoteEditor";
@@ -95,8 +95,6 @@ type Split = { other: string; dir: "row" | "column"; side: 0 | 1 };
 const RESTORED_KINDS = new Set(["note", "session", "query", "compare", "board", "search"]);
 const restored = (t: Tab) => RESTORED_KINDS.has(t.kind) || (t.kind === "terminal" && !!t.pinned && typeof t.cwd === "string");
 
-/** A terminal program's state (OSC 7501) as the tab and Active show it, in the sessions' terms. */
-const TERM_TAB_STATUS: Record<TermState, string | undefined> = { idle: undefined, working: "running", blocked: "waiting", error: "error", done: "unread" };
 
 /**
  * The tabs open when the vault was last shown.
@@ -1007,18 +1005,7 @@ export default function App() {
       await message(String(err), { title: "Could not move", kind: "error" });
     }
   };
-  // What the programs in terminal tabs report (OSC 7501), by tab.
-  const [termStatus, setTermStatus] = useState<Record<string, TermRecord>>({});
-  const termWatch = useRef({ active, termStatus });
-  useLayoutEffect(() => {
-    termWatch.current = { active, termStatus };
-  });
   const { active: activeSessions, groups, recent } = useMemo(() => groupSessions(sessions), [sessions]);
-  // Terminal tabs whose program is working or waiting for the user, the waiting ones first.
-  const busyTerminals = tabs.flatMap((t) => {
-    const st = t.kind === "terminal" ? termStatus[t.key] : undefined;
-    return st && (st.state === "working" || st.state === "blocked") ? [{ t, st }] : [];
-  }).sort((a, b) => Number(b.st.state === "blocked") - Number(a.st.state === "blocked"));
   // Active sessions under their project, the one with something waiting for you first.
   // A session started by another one that is still at work in the same project goes under it.
   const activeByProject = useMemo(() => {
@@ -1218,24 +1205,6 @@ export default function App() {
     });
     return () => void un.then((f) => f());
   }, []);
-
-  // Finished, failed and waiting terminal programs notify unless their tab is in view.
-  const onTermStatus = (key: string, title: string, st: TermRecord | null) => {
-    const prev = termWatch.current.termStatus[key];
-    if (st?.state === prev?.state && st?.msg === prev?.msg) return;
-    setTermStatus((all) => {
-      const next = { ...all };
-      if (st) next[key] = st;
-      else delete next[key];
-      return next;
-    });
-    if (st && st.state !== prev?.state && ["blocked", "done", "error"].includes(st.state)
-      && !(document.hasFocus() && termWatch.current.active === key)) {
-      const what = st.state === "blocked" ? (st.kind === "permission" ? "Waiting for permission" : st.kind === "auth" ? "Waiting to sign in" : "Waiting for you")
-        : st.state === "done" ? "Finished" : "Failed";
-      void notify(`${st.title || st.app || title}`, st.msg ? `${what}: ${st.msg}` : what);
-    }
-  };
 
   // Other views (e.g. the Changes panel) ask for a terminal with this event.
   useEffect(() => {
@@ -1888,7 +1857,6 @@ export default function App() {
 
   // What a tab's sessions are doing, most urgent first: a comparison shows its runs.
   const tabStatus = (t: Tab): string | undefined => {
-    if (t.kind === "terminal") return TERM_TAB_STATUS[termStatus[t.key]?.state ?? "idle"];
     const ids = t.kind === "session" ? [t.id] : t.kind === "compare" ? t.ids : [];
     const of = ids.map((id) => sessions.find((x) => x.id === id)?.status);
     return ["waiting", "running", "error"].find((st) => of.includes(st)) ?? (ids.some((id) => unread.has(id)) ? "unread" : undefined);
@@ -1923,7 +1891,7 @@ export default function App() {
     <div key={t.key} data-key={t.key} data-project={project ?? undefined}
       style={project ? { "--project": `hsl(${projectHue(project)} 55% 55%)` } as React.CSSProperties : undefined}
       className={`${project ? "has-project " : ""}tab ${t.key === active ? "on" : ""} ${t.key === split?.other ? "side" : ""} ${t.pinned ? "pinned" : ""} ${t.key === dragTab ? "dragging" : ""} ${status ? `is-${status}` : ""}`}
-      title={project ? `${project} · ${t.title}${status ? ` — ${STATUS_LABEL[status]}` : ""}` : status ? `${t.title} — ${STATUS_LABEL[status]}${t.kind === "terminal" && termStatus[t.key]?.msg ? `: ${termStatus[t.key].msg}` : ""}` : t.title}
+      title={project ? `${project} · ${t.title}${status ? ` — ${STATUS_LABEL[status]}` : ""}` : status ? `${t.title} — ${STATUS_LABEL[status]}` : t.title}
       onClick={(e) => (e.altKey ? openToSide(t.key) : setActive(t.key))}
       draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragTab(t.key); }}
       onDragEnter={() => dragTab && moveTab(dragTab, t.key)}
@@ -2102,30 +2070,8 @@ export default function App() {
               ))}
             </Collapsible>
           )}
-          <Collapsible title="Active" panel="active" count={activeSessions.length + busyTerminals.length}
-            icon={activeSessions.length ? <span className={`dot ${activeSessions[0].status}`} />
-              : busyTerminals.length ? <span className={`dot ${TERM_TAB_STATUS[busyTerminals[0].st.state]}`} /> : undefined}>
-            {busyTerminals.length > 0 && (
-              <div className="active-group">
-                <div className="active-project"><SquareTerminal size={11} /> Terminals</div>
-                {busyTerminals.map(({ t, st }) => (
-                  <a key={t.key} className={`active-row ${TERM_TAB_STATUS[st.state]} ${t.key === active ? "on" : ""}`}
-                    onClick={() => setActive(t.key)} title={[st.title || t.title, st.msg].filter(Boolean).join("\n")}>
-                    <span className={`dot ${TERM_TAB_STATUS[st.state]}`} />
-                    <span className="active-body">
-                      <span className="active-title">
-                        <span className="ellipsis">{st.title || t.title}</span>
-                        {st.state === "blocked" && <span className="row-badge waiting">needs you</span>}
-                      </span>
-                      <span className="active-meta">
-                        {st.progress !== undefined && <span>{st.progress}%</span>}
-                        {st.app && <span className="ellipsis">{st.app}</span>}
-                      </span>
-                    </span>
-                  </a>
-                ))}
-              </div>
-            )}
+          <Collapsible title="Active" panel="active" count={activeSessions.length}
+            icon={activeSessions.length ? <span className={`dot ${activeSessions[0].status}`} /> : undefined}>
             {activeByProject.map(([project, list]) => (
               <div key={project} className="active-group">
                 <div className="active-project" title={list[0].s.worktree?.repo ?? list[0].s.cwd}><FolderGit2 size={11} /> {project}</div>
@@ -2150,7 +2096,7 @@ export default function App() {
                 ))}
               </div>
             ))}
-            {activeSessions.length === 0 && busyTerminals.length === 0 && <div className="muted small" style={{ padding: "2px 12px 6px" }}>Nothing is running.</div>}
+            {activeSessions.length === 0 && <div className="muted small" style={{ padding: "2px 12px 6px" }}>Nothing is running.</div>}
           </Collapsible>
           {groups.map((g) => (
             <Collapsible key={g.key} title={g.label} panel="sessions" count={g.items.length}
@@ -2422,7 +2368,6 @@ export default function App() {
               {t.kind === "session" && <SessionView vault={vault} sessionId={t.id} onOpenOrigin={openNote} onOpenSession={openSession}
                 onSendExcerpt={(excerpt) => setSending({ excerpt, exclude: t.id })} />}
               {t.kind === "terminal" && <TerminalView id={t.id} cwd={t.cwd} command={t.command} attach={t.attach} active={t.key === active} title={t.title}
-                onStatus={(st) => onTermStatus(t.key, t.title, st)}
                 onTitle={(title) => setTabs((prev) => {
                   // Programs set the same title over and over; only a new one is worth a render.
                   const cur = prev.find((x) => x.key === t.key);

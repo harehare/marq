@@ -6,7 +6,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
-import { api, type TermRecord, type TermState } from "./api";
+import { api, type TermRecord } from "./api";
 import { getSettings, quote, useSettings, type Settings } from "./settings";
 
 /** xterm colors from the app's CSS tokens. */
@@ -52,22 +52,15 @@ function attachRenderer(term: Terminal, ligatures: boolean): () => void {
   }
 }
 
-/** How much a state asks for the user; a tab shows its panes' highest. */
-const URGENCY: Record<TermState, number> = { idle: 0, done: 1, working: 2, error: 3, blocked: 4 };
-export const mostUrgent = (rs: (TermRecord | null | undefined)[]): TermRecord | null =>
-  rs.reduce<TermRecord | null>((a, r) => (r && (!a || URGENCY[r.state] > URGENCY[a.state]) ? r : a), null);
-
 /**
  * A login shell (or `command`) in `cwd`, as PTY `id` (or `attach`, one an agent started). It lives as long as its
  * pane, not as long as the view: a pane shown again (after a restart too, when terminals outlive the app)
  * picks up the running shell. Closing the pane or its tab ends it.
  */
-function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onStatus, onPty }: {
+function TerminalPane({ id, cwd, command, attach, active, multi, focused, style, onTitle, onExit, onFocus, onPty }: {
   id: string; cwd: string; command?: string; attach?: string;
   /** The id of the PTY the pane shows, once it has one. */
   onPty: (pty: string | null) => void;
-  /** What the pane's program reports about itself (OSC 7501), null when nothing. */
-  onStatus: (status: TermRecord | null) => void;
   /** The pane is the one that takes the keys, in a tab that is shown. */
   active: boolean;
   /** The tab has more than one pane; `focused` marks the one with the keys. */
@@ -77,12 +70,10 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
 }) {
   const onTitleRef = useRef(onTitle);
   const onExitRef = useRef(onExit);
-  const onStatusRef = useRef(onStatus);
   const onPtyRef = useRef(onPty);
   useLayoutEffect(() => {
     onTitleRef.current = onTitle;
     onExitRef.current = onExit;
-    onStatusRef.current = onStatus;
     onPtyRef.current = onPty;
   });
   const host = useRef<HTMLDivElement>(null);
@@ -129,12 +120,11 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
       if (shown < 0) return void early.push(e.payload);
       if (e.payload.seq > shown) term.write(e.payload.data);
     });
-    // Finished and failed reports stay until the user is back at the pane and presses a key.
+    // A key pressed in the pane marks finished and failed reports as seen (agents read them with term_list).
     let status: TermRecord | null = null;
     const unStatus = listen<{ id: string; status: TermRecord | null }>("terminal://status", (e) => {
       if (e.payload.id !== pty) return;
       status = e.payload.status ?? null;
-      onStatusRef.current(status);
     });
     const unExit = listen<{ id: string }>("terminal://exit", (e) => {
       if (e.payload.id !== pty) return;
@@ -193,7 +183,6 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
       early = [];
       if (snap.info.status) {
         status = snap.info.status;
-        onStatusRef.current(status);
       }
       if (snap.info.title) onTitleRef.current(snap.info.title);
       if (snap.info.exited) {
@@ -226,7 +215,6 @@ function TerminalPane({ id, cwd, command, attach, active, multi, focused, style,
       unData.then((f) => f());
       unExit.then((f) => f());
       unStatus.then((f) => f());
-      onStatusRef.current(null);
       onPtyRef.current(null);
       rendererRef.current();
       rendererRef.current = () => {};
@@ -348,7 +336,7 @@ export type PaneRequest = { id: string; action: PaneAction; handled?: boolean };
 export const PANE_EVENT = "marq:terminal-pane";
 
 /** A tab of terminals, split like tmux: each pane has its own shell, which lives as long as the pane. */
-export function TerminalView({ id, cwd, command, attach, active, title, onTitle, onStatus }: {
+export function TerminalView({ id, cwd, command, attach, active, title, onTitle }: {
   /** The tab's name, for what is taken out of it. */
   title?: string;
   id: string; cwd: string; command?: string;
@@ -356,7 +344,6 @@ export function TerminalView({ id, cwd, command, attach, active, title, onTitle,
   attach?: string;
   active: boolean; onTitle: (title: string) => void;
   /** The most urgent of what the panes' programs report, null when nothing. */
-  onStatus?: (status: TermRecord | null) => void;
 }) {
   // The panes, kept per tab so a tab shown again (or after a restart) finds its shells where they were.
   const [saved] = useState(() => loadPanes(id));
@@ -370,15 +357,7 @@ export function TerminalView({ id, cwd, command, attach, active, title, onTitle,
     } catch {}
   }, [id, tree, focus]);
   const box = useRef<HTMLDivElement>(null);
-  const [statuses, setStatuses] = useState<Record<string, TermRecord | null>>({});
   const ptys = useRef<Record<string, string | null>>({});
-  const top = mostUrgent(Object.values(statuses));
-  const onStatusRef = useRef(onStatus);
-  useLayoutEffect(() => {
-    onStatusRef.current = onStatus;
-  });
-  const topKey = top ? JSON.stringify(top) : "";
-  useEffect(() => onStatusRef.current?.(topKey ? JSON.parse(topKey) : null), [topKey]);
   const settings = useSettings();
 
   const leaves: { id: string; r: Rect }[] = [];
@@ -461,7 +440,6 @@ export function TerminalView({ id, cwd, command, attach, active, title, onTitle,
           <TerminalPane key={l.id} id={`${id}.${l.id}`} cwd={cwd} command={l.id === "p0" ? command : undefined}
             attach={l.id === "p0" ? attach : undefined}
             onPty={(pty) => (ptys.current[l.id] = pty)}
-            onStatus={(st) => setStatuses((prev) => (prev[l.id] === st ? prev : { ...prev, [l.id]: st }))}
             active={active && l.id === focus} multi={multi} focused={l.id === focus}
             style={hidden ? { display: "none" } : pct(zoomed ? FULL : l.r)}
             onTitle={(t) => l.id === focus && onTitle(t)}
