@@ -93,7 +93,7 @@ Terminals run in a background process of Marq's own (`marq --termd`), so their s
 
 **Copy mode** (⇧⌘C, `terminal.capture`) opens the focused pane's screen and scrollback in a scratch memo, where you can search it, select and copy with the editor (or Vim keys), or ask about it.
 
-In a terminal tab only keys with ⌘ are taken; everything else, ⌃T, ⌃P and ⌃G included, goes to the shell, so zellij, tmux and readline keep their keys. The status bar shows **TERMINAL** and the ⌘ shortcuts that still work there (⌘T, ⌘W, ⇧⌘[ / ⇧⌘], ⌘1–9, ⇧⌘E, ⌘K). To use the modes from a terminal, click outside it, or bind the mode keys to something with ⌘:
+In a terminal tab only keys with ⌘ are taken; everything else, ⌃T, ⌃P and ⌃G included, goes to the shell, so zellij, tmux and readline keep their keys. The status bar shows **TERMINAL** and the ⌘ shortcuts that still work there (⌘T, ⌘W, ⇧⌘[ / ⇧⌘], ⌘[ / ⌘], ⌘1–9, ⇧⌘E, ⌘K). To use the modes from a terminal, click outside it, or bind the mode keys to something with ⌘:
 
 ```toml
 [keys]

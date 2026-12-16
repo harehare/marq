@@ -1893,6 +1893,9 @@ fn add_command_menus(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
         "Tab",
         true,
         &[
+            &command_item(app, "nav.back", "Back")?,
+            &command_item(app, "nav.forward", "Forward")?,
+            &sep()?,
             &command_item(app, "tab.next", "Next Tab")?,
             &command_item(app, "tab.prev", "Previous Tab")?,
             &command_item(app, "tab.pin", "Pin or Unpin Tab")?,

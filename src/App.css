@@ -1602,6 +1602,11 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .split-controls .icon { padding: 4px; color: var(--muted); }
 .split-controls .icon:hover { color: var(--fg); }
 .tabs.pinned-row .split-controls, .tabs.wrap .split-controls { margin-bottom: 0; }
+.nav-controls { flex: none; display: flex; align-items: center; align-self: center; margin: 0 4px 4px 0; }
+.nav-controls .icon { padding: 4px; color: var(--muted); }
+.nav-controls .icon:hover:not(:disabled) { color: var(--fg); }
+.nav-controls .icon:disabled { opacity: 0.35; cursor: default; }
+.tabs.pinned-row .nav-controls, .tabs.wrap .nav-controls { margin-bottom: 0; }
 .pane-inner:focus { outline: none; }
 .pane-msg { padding: 32px; color: var(--muted); }
 .empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); }
@@ -2585,6 +2590,7 @@ main.side-tabs { flex-direction: row; }
 .tabs-side .tab .ellipsis { flex: 1; min-width: 0; }
 .tabs-side .tab-sep { align-self: stretch; height: 1px; width: auto; margin: 4px 2px; background: var(--border); }
 .tabs-side .sidebar-show { align-self: flex-start; margin-bottom: 4px; }
+.tabs-side-head { display: flex; flex-wrap: wrap; align-items: center; }
 .tabs-side-foot { margin-top: auto; padding-top: 6px; display: flex; justify-content: flex-end; }
 main.side-tabs > .pane { min-width: 0; }
 

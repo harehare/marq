@@ -71,11 +71,15 @@ const sessionEntry = (s: SessionInfo, workspaces: Map<string, string>): Entry =>
  * listed as sessions (opened in their chat view) rather than as their session notes, and the list can be
  * narrowed to a scope (Tab, or `s ` and the like) and to a tag (`#name`).
  */
-export function QuickOpen({ files, recent, sessions, placeholder, onOpen, onOpenSession, onSearch, onClose }: {
+export function QuickOpen({ files, recent, sessions, seen, current, placeholder, onOpen, onOpenSession, onSearch, onClose }: {
   files: FileEntry[];
   /** Paths, most recent first. */
   recent: string[];
   sessions?: SessionInfo[];
+  /** Session ids, the last one looked at first: the order of the Sessions scope before anything is typed. */
+  seen?: string[];
+  /** The session shown now, listed last there so that ↵ goes to the one before it. */
+  current?: string;
   placeholder?: string;
   onOpen: (f: FileEntry) => void;
   onOpenSession?: (s: SessionInfo) => void;
@@ -107,6 +111,15 @@ export function QuickOpen({ files, recent, sessions, placeholder, onOpen, onOpen
       inScope(e, scope) && tags.every((t) => e.file?.tags?.some((x) => x.toLowerCase().startsWith(t)));
     if (scope !== "all" || tags.length) {
       const pool = [...entries.files, ...entries.sessions].filter(keep);
+      if (!query && scope === "sessions") {
+        const rank = (e: Entry) => {
+          if (e.session!.id === current) return Number.MAX_SAFE_INTEGER;
+          const i = seen?.indexOf(e.session!.id) ?? -1;
+          // Never looked at: after the ones that were, newest first as they already are.
+          return i < 0 ? Number.MAX_SAFE_INTEGER - 1 : i;
+        };
+        return pool.sort((a, b) => rank(a) - rank(b)).slice(0, 60);
+      }
       if (!query) {
         // Nothing typed: the newest first (sessions already are).
         return pool.sort((a, b) => (b.file?.modified ?? 0) - (a.file?.modified ?? 0)).slice(0, 60);
@@ -139,7 +152,7 @@ export function QuickOpen({ files, recent, sessions, placeholder, onOpen, onOpen
       .sort((a, b) => b.score - a.score)
       .slice(0, 60)
       .map((x) => x.e);
-  }, [entries, recent, q, scope]);
+  }, [entries, recent, q, scope, seen, current]);
 
   useEffect(() => setSel(0), [q, scope]);
   const cycle = (d: number) => setScope(SCOPES[(SCOPES.findIndex((s) => s.id === scope) + d + SCOPES.length) % SCOPES.length].id);

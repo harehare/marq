@@ -5,7 +5,7 @@ import {
   Inbox, BookA, ClipboardList, ListOrdered, Lightbulb, ScrollText, FilePlus2, Braces, ChevronRight, FileText, Folder, MessageSquare, X,
   ArrowLeftRight, Sparkles, Plus, ChevronsDownUp, ChevronsUpDown, GitBranch, Trash2, FolderOpen, CornerUpLeft, Square, ExternalLink, Pencil, FolderInput, FolderPlus, CircleCheck, CheckCheck, CircleDashed, CircleSlash, RotateCw, GitPullRequest, GitCompare,
   Palette, Settings as SettingsIcon, Check, Monitor, Sun, Moon, SquareTerminal, Columns3, Search, CalendarClock, Repeat, Play, Pause, Pin, PinOff,
-  ArrowDownAZ, ArrowUpZA, ArrowDownUp, Clock, PanelLeftClose, PanelLeftOpen, PanelRightClose, Columns2, Rows2, StickyNote, NotebookPen, FolderGit2, History, Activity, PanelLeft, Server, ListFilter, Layers,
+  ArrowDownAZ, ArrowUpZA, ArrowDownUp, ArrowLeft, ArrowRight, Clock, PanelLeftClose, PanelLeftOpen, PanelRightClose, Columns2, Rows2, StickyNote, NotebookPen, FolderGit2, History, Activity, PanelLeft, Server, ListFilter, Layers,
 } from "lucide-react";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -24,6 +24,7 @@ import { SearchView } from "./SearchView";
 import { namesWorkspace } from "./workspaces";
 import { filterSessions, groupRecent, projectName, recentGroups, RecentGroup } from "./recentSessions";
 import { CommandPalette } from "./CommandPalette";
+import { loadHistory, saveHistory, stepFrom, visit, type NavHistory } from "./navHistory";
 import { StatusBar } from "./StatusBar";
 import { TabStrip } from "./TabStrip";
 import { TabErrorBoundary } from "./TabErrorBoundary";
@@ -641,6 +642,19 @@ export default function App() {
       setSplit(prev && prev !== active && tabs.some((t) => t.key === prev) ? { ...split, other: prev, side: split.side ? 0 : 1 } : null);
     }
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Every tab shown is remembered, whatever showed it, so this follows `active` rather than each caller.
+  const [nav, setNav] = useState<NavHistory<Tab>>(() => loadHistory(vault));
+  useEffect(() => {
+    const t = tabs.find((x) => x.key === active);
+    setNav((h) => {
+      const now = h.vault === vault ? h : loadHistory<Tab>(vault);
+      if (!t) return now;
+      // One-off state is not replayed when the tab is opened again.
+      const entry: Tab = t.kind === "note" ? { ...t, jump: undefined, fresh: undefined } : t.kind === "terminal" ? { ...t, command: undefined } : t;
+      return visit(now, entry, t.kind === "session" ? t.id : undefined);
+    });
+  }, [vault, active, tabs]);
+  useEffect(() => saveHistory(nav), [nav]);
   // The split ends when the other pane's tab goes.
   useEffect(() => {
     if (split && !tabs.some((t) => t.key === split.other)) setSplit(null);
@@ -990,6 +1004,10 @@ export default function App() {
         prev.map((t) => (t.kind === "note" && to.has(t.path) ? { ...t, path: to.get(t.path)!, key: `note:${to.get(t.path)}` } : t)),
       );
       setActive((a) => (a?.startsWith("note:") && to.has(a.slice(5)) ? `note:${to.get(a.slice(5))}` : a));
+      setNav((h) => ({
+        ...h,
+        entries: h.entries.map((t) => (t.kind === "note" && to.has(t.path) ? { ...t, path: to.get(t.path)!, key: `note:${to.get(t.path)}` } : t)),
+      }));
     });
     return () => {
       un.then((f) => f());
@@ -1294,6 +1312,28 @@ export default function App() {
       openTab({ ...t, pinned: false } as Tab);
       return;
     }
+  };
+
+  /** Whether back and forward can show an entry: its tab is open, or what it showed is still there to open. */
+  const canVisit = (t: Tab) => {
+    if (tabs.some((x) => x.key === t.key)) return true;
+    // A closed terminal's shell has ended.
+    if (t.kind === "terminal") return false;
+    if (t.kind === "session") return sessions.some((s) => s.id === t.id);
+    if (t.kind === "note" || t.kind === "board") return !t.path.startsWith(`${vault}/`) || files.some((f) => f.path === t.path);
+    return true;
+  };
+  const historyTarget = (d: -1 | 1) => (nav.vault === vault ? stepFrom(nav, d, active, canVisit) : -1);
+  const stepHistory = (d: -1 | 1) => {
+    const at = historyTarget(d);
+    if (at < 0) return;
+    const entry = nav.entries[at];
+    // Moved first, so that showing the entry is not recorded as a new visit.
+    setNav({ ...nav, at });
+    const open = tabs.find((x) => x.key === entry.key);
+    const tab = open ?? ({ ...entry, pinned: false } as Tab);
+    if (tab.kind === "session") openSession(tab.id, sessions.find((s) => s.id === tab.id)?.title ?? tab.title);
+    else openTab(tab);
   };
 
   const closeTab = (key: string) => {
@@ -1686,6 +1726,8 @@ export default function App() {
     "terminal.paneZoom": { label: "Terminal: zoom the focused pane (toggle)", run: () => void terminalPane("zoom") },
     "terminal.capture": { label: "Terminal: open the screen and history in a scratch memo, to search and copy (copy mode)", run: () => void terminalPane("capture") },
     "terminal.paneClose": { label: "Terminal: close the focused pane", run: () => void terminalPane("close") },
+    "nav.back": { label: "Back to what was shown before", run: () => stepHistory(-1) },
+    "nav.forward": { label: "Forward again", run: () => stepHistory(1) },
     "tab.next": { label: "Next tab", run: () => cycleTab(1) },
     "tab.prev": { label: "Previous tab", run: () => cycleTab(-1) },
     "tab.pin": { label: "Pin or unpin tab", run: () => active && togglePin(active) },
@@ -1776,6 +1818,13 @@ export default function App() {
         e.stopPropagation();
         return;
       }
+    }
+    // ⌘] is shared: the next pane in a split terminal, forward everywhere else.
+    if (cmd === "terminal.paneNext" && keymap.normal["nav.forward"]?.includes(key) && !terminalPane("next")) cmd = "nav.forward";
+    else if (cmd === "terminal.paneNext" && keymap.normal["nav.forward"]?.includes(key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
     }
     if (!cmd || !commands[cmd]) return;
     e.preventDefault();
@@ -1920,6 +1969,14 @@ export default function App() {
     );
   };
 
+  // Also there: back and forward through what was shown.
+  const navButtons = (
+    <span className="nav-controls">
+      <button className="icon" title="Back (⌘[)" disabled={historyTarget(-1) < 0} onClick={() => stepHistory(-1)}><ArrowLeft size={14} /></button>
+      <button className="icon" title="Forward (⌘])" disabled={historyTarget(1) < 0} onClick={() => stepHistory(1)}><ArrowRight size={14} /></button>
+    </span>
+  );
+
   // At the end of the tab bar: split the screen, or turn and close the split.
   const splitControls = split ? (
     <span className="split-controls">
@@ -1942,6 +1999,8 @@ export default function App() {
       <PanelLeftOpen size={15} />
     </button>
   );
+
+  const tabsLead = <>{showSidebar}{navButtons}</>;
 
   return (
     <div className="app-shell">
@@ -2321,7 +2380,7 @@ export default function App() {
           <div ref={sideTabsRef} className={`tabs-side-slot ${hoverTabs ? "hover" : ""}`}
             style={hoverTabs ? undefined : { "--tabs-w": `${sideTabsPane.size}px` } as React.CSSProperties}>
             <aside className="tabs-side" onDoubleClick={(e) => { if (e.target === e.currentTarget) void createUntitled(false); }}>
-              {showSidebar}
+              <div className="tabs-side-head">{tabsLead}</div>
               {pinned.map(tabEl)}
               {pinned.length > 0 && unpinned.length > 0 && <span className="tab-sep" />}
               {unpinned.map(tabEl)}
@@ -2333,18 +2392,18 @@ export default function App() {
           </>
         )) : tabs.length === 0 && !showSidebar ? null : pinnedRow ? (
           <>
-            {pinned.length > 0 && <TabStrip className="pinned-row" lead={showSidebar} trail={unpinned.length === 0 ? splitControls : undefined} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
+            {pinned.length > 0 && <TabStrip className="pinned-row" lead={tabsLead} trail={unpinned.length === 0 ? splitControls : undefined} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
               {pinned.map(tabEl)}
             </TabStrip>}
             {/* Nothing to show (no unpinned tabs, no sidebar button, no split controls): leave the row out. */}
             {(unpinned.length > 0 || (pinned.length === 0 && (showSidebar || splitControls))) && (
-              <TabStrip lead={pinned.length === 0 && showSidebar} trail={splitControls} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
+              <TabStrip lead={pinned.length === 0 && tabsLead} trail={splitControls} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
                 {unpinned.map(tabEl)}
               </TabStrip>
             )}
           </>
         ) : (
-          <TabStrip lead={showSidebar} trail={splitControls} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
+          <TabStrip lead={tabsLead} trail={splitControls} wrap={wrapTabs} active={active} onShowHidden={hiddenTabsMenu} onBlankDoubleClick={() => void createUntitled(false)}>
             {pinned.map(tabEl)}
             {pinned.length > 0 && unpinned.length > 0 && <span className="tab-sep" />}
             {unpinned.map(tabEl)}
@@ -2486,7 +2545,8 @@ export default function App() {
           onStartedCompare={(ids, title) => { openCompare(ids, title); taskAfter.current?.(); }} />
       )}
       {showQuickOpen && (
-        <QuickOpen files={files} recent={recentFiles} sessions={sessions} onClose={() => setShowQuickOpen(false)}
+        <QuickOpen files={files} recent={recentFiles} sessions={sessions} seen={nav.seen}
+          current={activeTab?.kind === "session" ? activeTab.id : undefined} onClose={() => setShowQuickOpen(false)}
           placeholder="Open a note, board or session…  (Tab narrows, ⇧↵ searches the text)"
           onOpen={(f) => openFile(f.path)}
           onOpenSession={(s) => openSession(s.id, s.title)} onSearch={openSearch} />
