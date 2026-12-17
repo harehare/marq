@@ -156,6 +156,12 @@ function title(c: Extract<Command, { op: "title" }>) {
   return backendFor(c.agent).title({ prompt, model: c.model, executable: c.executable });
 }
 
+/** One answer from a small model to a prompt that carries its own material, with no tools. */
+function ask(c: Extract<Command, { op: "ask" }>) {
+  if (c.agent === "ollama") return ollamaGenerate(c.prompt, c.model, 1000);
+  return backendFor(c.agent).title({ prompt: c.prompt, model: c.model, executable: c.executable });
+}
+
 function handle(c: Command) {
   switch (c.op) {
     case "start":
@@ -172,6 +178,8 @@ function handle(c: Command) {
       return void reply(c.reqId, () => commands(c));
     case "title":
       return void reply(c.reqId, () => title(c));
+    case "ask":
+      return void reply(c.reqId, () => ask(c));
     case "models":
       return void reply(c.reqId, async () => (await backendFor(c.agent).models?.({ executable: c.executable, args: c.args })) ?? []);
     case "ollama_models":

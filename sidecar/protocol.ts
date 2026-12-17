@@ -25,6 +25,7 @@ export type Command =
   | { op: "approval"; requestId: string; allow: boolean; always?: boolean; message?: string; answers?: Record<string, string> }
   | { op: "commands"; reqId: string; id?: string; cwd: string; agent?: string; executable?: string }
   | { op: "title"; reqId: string; text: string; model?: string | null; agent?: string; executable?: string }
+  | { op: "ask"; reqId: string; prompt: string; model?: string | null; agent?: string; executable?: string }
   | { op: "ollama_models"; reqId: string }
   | { op: "models"; reqId: string; agent?: string; executable?: string; args?: string[] }
   | { op: "rpc_result"; reqId: string; result?: unknown; error?: string };
