@@ -162,6 +162,12 @@ export function vaultServer(sessionId: string) {
         async (a) => text(await rpc("search_sessions", { ...a, session: sessionId }))),
       tool("read_session", "Read another session's latest result and status, to coordinate with it or reuse its findings.",
         { session_id: z.string() }, async (a) => text(await rpc("read_session", { ...a, session: sessionId }))),
+      tool("ask_session_notes",
+        "Ask a question of what a past session recorded, without waking it. A small model answers from that session's note only (prompt, steps, result, learnings) and cites its lines; " +
+          "it says so when the note does not cover the question. Read-only and free of side effects. Use it after search_sessions or related_sessions to learn why something was done; " +
+          "the note may be out of date, so check the answer against the code before relying on it. To ask the session itself, which can look at the current code, use send_to_session.",
+        { session_id: z.string(), question: z.string() },
+        async (a) => text(await rpc("ask_session_notes", { ...a, session: sessionId }))),
       tool("send_to_session",
         "Send a message to another session, e.g. to ask it a question, hand over findings or ask it to do part of the work. " +
           "It runs after that session's current turn, and resumes it if it has stopped. With reply (default true), its " +
@@ -187,7 +193,7 @@ export function vaultServer(sessionId: string) {
 // send_to_session and spawn_session are left out so each one goes through the approval card; so are term_open, term_send and
 // term_run, which run commands in the user's terminals. term_list and term_capture only read them.
 // move_note, trash_note and tag_note change the user's notes, so they ask too.
-export const VAULT_TOOLS = ["search_notes", "query_notes", "read_note", "list_comments", "note_links", "list_learnings", "write_knowledge", "write_doc", "append_learning", "set_tags", "set_progress", "set_followup", "list_followups", "cancel_followup", "list_sessions", "related_sessions", "search_sessions", "read_session",
+export const VAULT_TOOLS = ["search_notes", "query_notes", "read_note", "list_comments", "note_links", "list_learnings", "write_knowledge", "write_doc", "append_learning", "set_tags", "set_progress", "set_followup", "list_followups", "cancel_followup", "list_sessions", "related_sessions", "search_sessions", "read_session", "ask_session_notes",
   "list_notes", "create_folder", "term_list", "term_capture",
   "list_boards", "read_board", "search_cards", "board_add_card", "board_update_card", "board_add_list", "create_board", "write_spec", "spec_to_board"]
   .map((t) => `mcp__marq__${t}`);
