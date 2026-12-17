@@ -2600,6 +2600,8 @@ main.side-tabs > .pane { min-width: 0; }
 .tabs-side-slot.hover .tabs-side:hover, .tabs-side-slot.hover .tabs-side:focus-within { width: 240px; box-shadow: 4px 0 16px rgba(0, 0, 0, 0.18); }
 .tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) :is(.ellipsis, .tab-badge, .tab-close, .tabs-side-foot) { display: none; }
 .tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) .tab { justify-content: center; padding: 5px 0; }
+.tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) .tabs-side-head { flex-direction: column; align-items: center; }
+.tabs-side-slot.hover .tabs-side:not(:hover):not(:focus-within) .nav-controls { flex-direction: column; margin: 0 0 4px; }
 
 /* The changed files as folders (Changes panel). */
 .tree-dir-head {
