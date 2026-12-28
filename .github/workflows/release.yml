@@ -48,7 +48,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - uses: oven-sh/setup-bun@v2.2.0
-      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           cache: false
           rustflags: ""
@@ -67,7 +67,7 @@ jobs:
       # The agent sidecar, as an executable named for this target (see sidecar/build.mjs).
       - run: pnpm --dir sidecar build ${{ matrix.target }}
 
-      - uses: tauri-apps/tauri-action@v1.0.0
+      - uses: tauri-apps/tauri-action@v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # macOS signing and notarization, once the secrets exist:
