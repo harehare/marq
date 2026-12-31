@@ -2269,7 +2269,7 @@ dependencies = [
  "git2",
  "glob",
  "mq-lang",
- "mq-markdown",
+ "mq-markdown 0.12.0",
  "portable-pty",
  "regex",
  "serde",
@@ -2394,7 +2394,7 @@ dependencies = [
  "md5",
  "miette",
  "mq-macros",
- "mq-markdown",
+ "mq-markdown 0.11.1",
  "mq-syntax",
  "percent-encoding",
  "quick-xml",
@@ -2452,6 +2452,21 @@ dependencies = [
  "unicode-width 0.2.2",
  "url",
  "yaml-rust2",
+]
+
+[[package]]
+name = "mq-markdown"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fadff96c8023d64c85e6017661062499185b96788f81d1b7b5a57989545df7d0"
+dependencies = [
+ "itertools",
+ "memchr",
+ "miette",
+ "rustc-hash",
+ "smol_str",
+ "unicode-id",
+ "unicode-width 0.2.2",
 ]
 
 [[package]]
